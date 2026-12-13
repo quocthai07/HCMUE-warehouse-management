@@ -1,0 +1,41 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using WarehouseManagement.Modules.Auth;
+
+namespace WarehouseManagement.Modules.StockRequests;
+
+public class StockRequestConfiguration : IEntityTypeConfiguration<StockRequest>
+{
+    public void Configure(EntityTypeBuilder<StockRequest> builder)
+    {
+        builder.ToTable("stock_requests", t =>
+        {
+            t.HasCheckConstraint("ck_stock_requests_status", "status IN ('PENDING', 'APPROVED', 'REJECTED', 'COMPLETED')");
+            // RBTV4: từ chối phải có lý do sau khi bỏ khoảng trắng.
+            t.HasCheckConstraint("ck_stock_requests_rejection_reason",
+                "status <> 'REJECTED' OR btrim(coalesce(rejection_reason, '')) <> ''");
+        });
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+        builder.Property(x => x.RequesterId).HasColumnName("requester_id");
+        builder.Property(x => x.CreatedById).HasColumnName("created_by_id");
+        builder.Property(x => x.CreatedAt).HasColumnName("created_at");
+        builder.Property(x => x.Department).HasColumnName("department").HasMaxLength(120);
+        builder.Property(x => x.Receiver).HasColumnName("receiver").HasMaxLength(120);
+        builder.Property(x => x.Purpose).HasColumnName("purpose").HasMaxLength(250);
+        builder.Property(x => x.NeededOn).HasColumnName("needed_on");
+        builder.Property(x => x.Status).HasColumnName("status").HasMaxLength(12)
+            .HasDefaultValue(StockRequestStatus.Pending);
+        builder.Property(x => x.ReviewedById).HasColumnName("reviewed_by_id");
+        builder.Property(x => x.ReviewedAt).HasColumnName("reviewed_at");
+        builder.Property(x => x.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(250);
+
+        builder.HasOne<User>().WithMany().HasForeignKey(x => x.RequesterId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedById).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<User>().WithMany().HasForeignKey(x => x.ReviewedById).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasMany(x => x.Lines).WithOne()
+            .HasForeignKey(l => l.RequestId).OnDelete(DeleteBehavior.Restrict);
+    }
+}

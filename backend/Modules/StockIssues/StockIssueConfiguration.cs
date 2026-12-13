@@ -1,0 +1,42 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using WarehouseManagement.Modules.Auth;
+
+namespace WarehouseManagement.Modules.StockIssues;
+
+public class StockIssueConfiguration : IEntityTypeConfiguration<StockIssue>
+{
+    public void Configure(EntityTypeBuilder<StockIssue> builder)
+    {
+        builder.ToTable("stock_issues", t => t.HasCheckConstraint(
+            "ck_stock_issues_status", "status IN ('PENDING', 'READY', 'COMPLETED')"));
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+        builder.Property(x => x.RequestId).HasColumnName("request_id");
+        builder.Property(x => x.CreatedById).HasColumnName("created_by_id");
+        builder.Property(x => x.CreatedAt).HasColumnName("created_at");
+        builder.Property(x => x.Status).HasColumnName("status").HasMaxLength(12)
+            .HasDefaultValue(StockIssueStatus.Pending);
+        builder.Property(x => x.ApprovedById).HasColumnName("approved_by_id");
+        builder.Property(x => x.ApprovedAt).HasColumnName("approved_at");
+        builder.Property(x => x.SignedReceipt).HasColumnName("signed_receipt").HasDefaultValue(false);
+        builder.Property(x => x.ConditionNote).HasColumnName("condition_note").HasMaxLength(200);
+        builder.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(500);
+        builder.Property(x => x.LeftAt).HasColumnName("left_at");
+        builder.Property(x => x.HandedOverById).HasColumnName("handed_over_by_id");
+        builder.Property(x => x.CompletedAt).HasColumnName("completed_at");
+
+        // RBTV5: BM02 có tối đa một BM03.
+        builder.HasIndex(x => x.RequestId).IsUnique();
+        builder.HasOne(x => x.Request).WithOne()
+            .HasForeignKey<StockIssue>(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedById).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<User>().WithMany().HasForeignKey(x => x.ApprovedById).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<User>().WithMany().HasForeignKey(x => x.HandedOverById).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasMany(x => x.Lines).WithOne()
+            .HasForeignKey(l => l.IssueId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
