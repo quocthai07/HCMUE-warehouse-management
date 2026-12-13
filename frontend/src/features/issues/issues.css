@@ -1,0 +1,41 @@
+.issue-panel {
+  text-align: left;
+  display: grid;
+  gap: 12px;
+}
+
+.issue-panel table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.issue-panel th,
+.issue-panel td {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+}
+
+.issue-panel input[type='number'] {
+  width: 5em;
+}
+
+.issue-panel dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.issue-panel dt {
+  color: var(--text-h);
+}
+
+.issue-error {
+  color: #c62828;
+}
+
+.issue-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
