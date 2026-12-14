@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace WarehouseManagement.Modules.StockIssues;
 
 public record PreparedLineDto(string Sku, int PreparedQuantity);
@@ -11,7 +14,7 @@ public record CompleteStockIssueRequest(
     bool SignedReceipt,
     string? ConditionNote,
     string? Notes,
-    DateTimeOffset? LeftAt,
+    [property: JsonConverter(typeof(DepartureTimeConverter))] DateTimeOffset? LeftAt,
     List<IssuedLineDto>? Lines);
 
 public record StockIssueLineDto(string Sku, string Name, string Unit, int ApprovedQuantity, int IssuedQuantity);
@@ -38,5 +41,20 @@ public record StockIssueDto(
     long? HandedOverById,
     DateTimeOffset? CompletedAt);
 
-/// <summary>Dòng lỗi theo SKU, trả trong trường <c>items</c> của Problem Details.</summary>
-public record LineProblem(string Sku, int Requested, int Available);
+// A timezone-free input would otherwise take the server's local offset.
+public sealed class DepartureTimeConverter : JsonConverter<DateTimeOffset>
+{
+    public override DateTimeOffset Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String && reader.TryGetDateTimeOffset(out var time))
+        {
+            var value = reader.GetString()!;
+            if (value.EndsWith('Z') || (value.Length >= 6 && value[^6] is '+' or '-' && value[^3] == ':'))
+                return time;
+        }
+        throw new JsonException("Giờ rời kho phải có múi giờ ISO 8601.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value);
+}

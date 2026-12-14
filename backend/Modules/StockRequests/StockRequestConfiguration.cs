@@ -11,9 +11,12 @@ public class StockRequestConfiguration : IEntityTypeConfiguration<StockRequest>
         builder.ToTable("stock_requests", t =>
         {
             t.HasCheckConstraint("ck_stock_requests_status", "status IN ('PENDING', 'APPROVED', 'REJECTED', 'COMPLETED')");
+            t.HasCheckConstraint("ck_stock_requests_needed_on",
+                "needed_on >= (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date");
+            t.HasCheckConstraint("ck_stock_requests_reviewer", "reviewed_by_id <> created_by_id");
             // RBTV4: từ chối phải có lý do sau khi bỏ khoảng trắng.
             t.HasCheckConstraint("ck_stock_requests_rejection_reason",
-                "status <> 'REJECTED' OR btrim(coalesce(rejection_reason, '')) <> ''");
+                "status <> 'REJECTED' OR coalesce(rejection_reason, '') ~ '[^[:space:]]'");
         });
 
         builder.HasKey(x => x.Id);

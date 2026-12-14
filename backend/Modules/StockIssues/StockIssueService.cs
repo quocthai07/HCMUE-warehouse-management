@@ -1,32 +1,17 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using WarehouseManagement.Common;
 using WarehouseManagement.Data;
 using WarehouseManagement.Modules.Inventory;
 using WarehouseManagement.Modules.StockRequests;
 
 namespace WarehouseManagement.Modules.StockIssues;
 
-/// <summary>Lỗi nghiệp vụ của BM03, endpoint đổi thành Problem Details.</summary>
-public class StockIssueException(int status, string title, string? code = null, object? items = null) : Exception(title)
-{
-    public int Status { get; } = status;
-    public string? Code { get; } = code;
-    public object? Items { get; } = items;
-}
-
 public record LineMismatch(string Sku, int Expected, int Actual);
 
-public class StockIssueService(WarehouseDbContext db)
+public class StockIssueService(WarehouseDbContext db, StockService stock)
 {
-    // shortcut: mã lỗi để cục bộ, chuyển sang Common/ErrorCodes khi Sơn đưa lên.
-    const string InvalidState = "INVALID_STATE";
-    const string IssueAlreadyExists = "ISSUE_ALREADY_EXISTS";
-    const string InsufficientStock = "INSUFFICIENT_STOCK";
-
-    // Giờ rời kho nhập tay chỉ chính xác đến giây và đồng hồ máy thủ kho có thể lệch máy chủ.
-    static readonly TimeSpan ClockSkew = TimeSpan.FromMinutes(2);
-
     public async Task<StockIssueDto?> GetAsync(long issueId, CancellationToken ct)
     {
         var issue = await db.Set<StockIssue>().AsNoTracking()
@@ -50,14 +35,14 @@ public class StockIssueService(WarehouseDbContext db)
         if (request is null || request.Status is not (StockRequestStatus.Approved or StockRequestStatus.Completed))
             throw NotFound("Không tìm thấy đề xuất.");
         if (await db.Set<StockIssue>().AnyAsync(i => i.RequestId == requestId, ct))
-            throw Conflict(IssueAlreadyExists, "Đề xuất đã có phiếu xuất.");
+            throw Conflict(ErrorCodes.IssueAlreadyExists, "Đề xuất đã có phiếu xuất.");
         if (request.Status != StockRequestStatus.Approved)
-            throw Conflict(InvalidState, "Đề xuất không ở trạng thái đã duyệt.");
+            throw Conflict(ErrorCodes.InvalidState, "Đề xuất không ở trạng thái đã duyệt.");
 
         var approved = request.Lines.ToDictionary(l => l.Sku, l => l.Quantity);
         var mismatches = Compare(approved, prepared);
         if (mismatches.Count > 0) throw BadRequest("Hàng đã soạn không khớp phiếu gốc.", mismatches);
-        await LockAndCheckReservedAsync(approved, ct);
+        await stock.CheckReservedAsync(approved, ct);
 
         var issue = new StockIssue
         {
@@ -74,7 +59,7 @@ public class StockIssueService(WarehouseDbContext db)
         }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
-            throw Conflict(IssueAlreadyExists, "Đề xuất đã có phiếu xuất.");
+            throw Conflict(ErrorCodes.IssueAlreadyExists, "Đề xuất đã có phiếu xuất.");
         }
         await tx.CommitAsync(ct);
         return await ToDtoAsync(issue, ct);
@@ -86,11 +71,11 @@ public class StockIssueService(WarehouseDbContext db)
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var issue = await LockIssueAsync(issueId, ct);
         if (issue.Status != StockIssueStatus.Pending)
-            throw Conflict(InvalidState, "Phiếu xuất không ở trạng thái chờ duyệt.");
+            throw Conflict(ErrorCodes.InvalidState, "Phiếu xuất không ở trạng thái chờ duyệt.");
         if (issue.CreatedById == actorId)
-            throw new StockIssueException(403, "Không được tự duyệt phiếu mình lập.");
+            throw new ApiException(403, "Không được tự duyệt phiếu mình lập.");
 
-        await LockAndCheckReservedAsync(ApprovedLinesOf(issue), ct);
+        await stock.CheckReservedAsync(ApprovedLinesOf(issue), ct);
         issue.Approve(actorId, Now());
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -106,7 +91,7 @@ public class StockIssueService(WarehouseDbContext db)
         // Gửi lại sau khi đã hoàn tất: trả dữ liệu cũ, không trừ tồn lần hai.
         if (issue.Status == StockIssueStatus.Completed) return await ToDtoAsync(issue, ct);
         if (issue.Status != StockIssueStatus.Ready)
-            throw Conflict(InvalidState, "Phiếu xuất chưa được phép bàn giao.");
+            throw Conflict(ErrorCodes.InvalidState, "Phiếu xuất chưa được phép bàn giao.");
 
         var approved = ApprovedLinesOf(issue);
         if (!body.DeliveredInFull || !body.SignedReceipt)
@@ -117,19 +102,14 @@ public class StockIssueService(WarehouseDbContext db)
         var notes = string.IsNullOrWhiteSpace(body.Notes) ? null : body.Notes.Trim();
         if (notes?.Length > 500) throw BadRequest("Ghi chú tối đa 500 ký tự.");
         var now = Now();
-        if (body.LeftAt is not { } leftAt || leftAt < issue.ApprovedAt - ClockSkew || leftAt > now + ClockSkew)
+        if (body.LeftAt is not { } leftAt || issue.ApprovedAt is null || leftAt < issue.ApprovedAt || leftAt > now)
             throw BadRequest("Giờ rời kho phải từ lúc duyệt phiếu xuất đến hiện tại.");
         var mismatches = Compare(approved, ToLineMap(body.Lines?.Select(l => (l.Sku, l.IssuedQuantity))));
         if (mismatches.Count > 0) throw BadRequest("Số thực xuất phải bằng số đã duyệt ở từng dòng.", mismatches);
 
-        var items = await LockAndCheckReservedAsync(approved, ct);
+        await stock.IssueReservedAsync(approved, ct);
         foreach (var line in issue.Lines)
-        {
-            var item = items[line.Sku];
-            item.OnHand -= line.ApprovedQuantity;
-            item.Reserved -= line.ApprovedQuantity;
             line.IssuedQuantity = line.ApprovedQuantity;
-        }
         issue.Request.Status = StockRequestStatus.Completed;
         // Npgsql chỉ ghi timestamptz với offset 0.
         issue.Complete(actorId, conditionNote, notes, leftAt.ToUniversalTime(), now);
@@ -157,40 +137,11 @@ public class StockIssueService(WarehouseDbContext db)
     static Dictionary<string, int> ApprovedLinesOf(StockIssue issue)
     {
         if (issue.Request.Status != StockRequestStatus.Approved)
-            throw Conflict(InvalidState, "Đề xuất gốc không còn ở trạng thái đã duyệt.");
+            throw Conflict(ErrorCodes.InvalidState, "Đề xuất gốc không còn ở trạng thái đã duyệt.");
         var approved = issue.Request.Lines.ToDictionary(l => l.Sku, l => l.Quantity);
         var mismatches = Compare(approved, issue.Lines.ToDictionary(l => l.Sku, l => l.ApprovedQuantity));
-        if (mismatches.Count > 0) throw Conflict(InvalidState, "Phiếu xuất không khớp đề xuất gốc.", mismatches);
+        if (mismatches.Count > 0) throw Conflict(ErrorCodes.InvalidState, "Phiếu xuất không khớp đề xuất gốc.", mismatches);
         return approved;
-    }
-
-    /// <summary>
-    /// Khóa các SKU theo mã tăng dần, kiểm tra hàng thực tế và phần đã giữ đủ cho phiếu,
-    /// và tổng giữ khớp tổng các BM02 đã duyệt. Không so với tồn khả dụng.
-    /// </summary>
-    async Task<Dictionary<string, Item>> LockAndCheckReservedAsync(Dictionary<string, int> needed, CancellationToken ct)
-    {
-        // shortcut: tự khóa SKU tại đây, đổi sang StockService.LockItemsAsync khi Sơn đưa lên.
-        var skus = needed.Keys.ToArray();
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM items WHERE sku = ANY({skus}) ORDER BY sku FOR UPDATE", ct);
-        var items = await db.Set<Item>().Where(i => skus.Contains(i.Sku)).ToDictionaryAsync(i => i.Sku, ct);
-        var held = await (
-                from l in db.Set<StockRequestLine>()
-                join r in db.Set<StockRequest>() on l.RequestId equals r.Id
-                where r.Status == StockRequestStatus.Approved && skus.Contains(l.Sku)
-                group l by l.Sku into g
-                select new { Sku = g.Key, Total = g.Sum(x => x.Quantity) })
-            .ToDictionaryAsync(x => x.Sku, x => x.Total, ct);
-
-        var shortages = needed
-            .Select(n => (n, item: items.GetValueOrDefault(n.Key)))
-            .Where(x => x.item is null || x.item.OnHand < x.n.Value || x.item.Reserved < x.n.Value)
-            .Select(x => new LineProblem(x.n.Key, x.n.Value, x.item is null ? 0 : Math.Min(x.item.OnHand, x.item.Reserved)))
-            .ToList();
-        if (shortages.Count > 0) throw Conflict(InsufficientStock, "Không đủ hàng đã giữ cho phiếu xuất.", shortages);
-        if (items.Values.Any(i => i.Reserved != held.GetValueOrDefault(i.Sku)))
-            throw Conflict(InvalidState, "Số giữ chỗ không khớp tổng các đề xuất đã duyệt.");
-        return items;
     }
 
     async Task<StockIssueDto> ToDtoAsync(StockIssue i, CancellationToken ct)
@@ -232,7 +183,7 @@ public class StockIssueService(WarehouseDbContext db)
         return now.AddTicks(-(now.Ticks % 10));
     }
 
-    static StockIssueException BadRequest(string title, object? items = null) => new(400, title, null, items);
-    static StockIssueException NotFound(string title) => new(404, title);
-    static StockIssueException Conflict(string code, string title, object? items = null) => new(409, title, code, items);
+    static ApiException BadRequest(string title, object? items = null) => new(400, title, null, items);
+    static ApiException NotFound(string title) => new(404, title);
+    static ApiException Conflict(string code, string title, object? items = null) => new(409, title, code, items);
 }
