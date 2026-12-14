@@ -24,6 +24,8 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 builder.Services.AddAuthorization();
 builder.Services.AddOpenApi();
 
+builder.Services.AddWarehouseServices(builder.Configuration);
+
 var app = builder.Build();
 
 if (args.Contains("--seed"))
