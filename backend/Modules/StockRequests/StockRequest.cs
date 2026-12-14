@@ -8,6 +8,8 @@ public class StockRequest
     public DateTimeOffset CreatedAt { get; set; }
     public string Department { get; set; } = "";
     public string Receiver { get; set; } = "";
+    public string? Title { get; set; }
+    public string? Note { get; set; }
     public string Purpose { get; set; } = "";
     public DateOnly NeededOn { get; set; }
     public string Status { get; set; } = StockRequestStatus.Pending;

@@ -1,6 +1,30 @@
-@WarehouseManagement_HostAddress = http://localhost:5168
+@host = http://127.0.0.1:5168
 
-GET {{WarehouseManagement_HostAddress}}/weatherforecast/
-Accept: application/json
+### OpenAPI (Development)
+GET {{host}}/openapi/v1.json
 
-###
+### Đặt WAREHOUSE_PASSWORD trong môi trường riêng của công cụ HTTP
+# @name login
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "quanly",
+  "password": "{{$processEnv WAREHOUSE_PASSWORD}}"
+}
+
+### Thông tin tài khoản
+GET {{host}}/api/auth/me
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### Danh mục và số lượng khả dụng
+GET {{host}}/api/items
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### Đề xuất
+GET {{host}}/api/requests
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### Nhập xuất tồn
+GET {{host}}/api/reports/stock-summary
+Authorization: Bearer {{login.response.body.$.accessToken}}

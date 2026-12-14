@@ -39,6 +39,7 @@ public class WarehouseDbContext(DbContextOptions<WarehouseDbContext> options) : 
         modelBuilder.Entity<Category>(e =>
         {
             e.ToTable("categories");
+            e.HasIndex(x => x.Name).IsUnique();
             e.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(120);
             e.Property(x => x.Description).HasColumnName("description").HasMaxLength(250);

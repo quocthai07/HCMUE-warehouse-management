@@ -36,7 +36,8 @@ public record StockIssueDto(
     string? Notes,
     DateTimeOffset? LeftAt,
     long? HandedOverById,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    string? RejectionReason, long? RejectedById, DateTimeOffset? RejectedAt);
 
 /// <summary>Dòng lỗi theo SKU, trả trong trường <c>items</c> của Problem Details.</summary>
 public record LineProblem(string Sku, int Requested, int Available);

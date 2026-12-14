@@ -9,7 +9,7 @@ public class StockIssueConfiguration : IEntityTypeConfiguration<StockIssue>
     public void Configure(EntityTypeBuilder<StockIssue> builder)
     {
         builder.ToTable("stock_issues", t => t.HasCheckConstraint(
-            "ck_stock_issues_status", "status IN ('PENDING', 'READY', 'COMPLETED')"));
+            "ck_stock_issues_status", "status IN ('PENDING', 'READY', 'COMPLETED', 'REJECTED')"));
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
@@ -36,6 +36,7 @@ public class StockIssueConfiguration : IEntityTypeConfiguration<StockIssue>
         builder.HasOne<User>().WithMany().HasForeignKey(x => x.ApprovedById).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(x => x.HandedOverById).OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne<User>().WithMany().HasForeignKey(x => x.RejectedById).OnDelete(DeleteBehavior.Restrict);
         builder.HasMany(x => x.Lines).WithOne()
             .HasForeignKey(l => l.IssueId).OnDelete(DeleteBehavior.Restrict);
     }

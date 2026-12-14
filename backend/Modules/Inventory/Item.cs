@@ -8,6 +8,8 @@ public class Item
     public string Name { get; set; } = "";
     public string Unit { get; set; } = "";
     public string? Specification { get; set; }
+    public bool Active { get; set; } = true;
+    public long StockVersion { get; set; }
     public int OnHand { get; set; }
     public int Reserved { get; set; }
     public int Damaged { get; set; }

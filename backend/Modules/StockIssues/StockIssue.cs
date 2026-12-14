@@ -12,6 +12,9 @@ public class StockIssue
     public string Status { get; set; } = StockIssueStatus.Pending;
     public long? ApprovedById { get; set; }
     public DateTimeOffset? ApprovedAt { get; set; }
+    public string? RejectionReason { get; set; }
+    public long? RejectedById { get; set; }
+    public DateTimeOffset? RejectedAt { get; set; }
     public bool SignedReceipt { get; set; }
     public string? ConditionNote { get; set; }
     public string? Notes { get; set; }

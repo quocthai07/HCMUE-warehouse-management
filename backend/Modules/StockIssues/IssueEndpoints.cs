@@ -33,6 +33,12 @@ public static class IssueEndpoints
                     Run(async () => Results.Ok(await service.CompleteAsync(issueId, body, ActorId(user), ct))))
             .RequireAuthorization(p => p.RequireRole("CLERK"));
 
+        api.MapGet("/issues", (string? status, StockIssueService service, CancellationToken ct) => service.ListAsync(status, ct))
+            .RequireAuthorization(p => p.RequireRole("CLERK", "MANAGER"));
+        api.MapPost("/issues/{issueId:long}/reject",
+                (long issueId, Common.Decision body, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
+                    Run(async () => Results.Ok(await service.RejectAsync(issueId, body.Reason, ActorId(user), ct))))
+            .RequireAuthorization(p => p.RequireRole("MANAGER"));
         return api;
     }
 
