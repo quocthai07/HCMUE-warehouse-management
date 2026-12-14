@@ -1,0 +1,255 @@
+"""Verify Sơn's demo on a temporary local PostgreSQL cluster. Run after a Release build."""
+import base64
+import json
+import os
+import secrets
+import socket
+import subprocess
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+BACKEND = Path(__file__).resolve().parents[1] / "backend"
+APP = ["dotnet", "bin/Release/net10.0/WarehouseManagement.dll"]
+
+
+def run(env, *args):
+    result = subprocess.run(args, cwd=BACKEND, env=env, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(f"{args[0]} failed\n{result.stdout}\n{result.stderr}")
+    return result.stdout.strip()
+
+
+def sql(env, statement):
+    return run(env, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", statement)
+
+
+def rejected(env, statement, sqlstate):
+    result = subprocess.run(["psql", "-XAtq", "-v", "VERBOSITY=verbose", "-c", statement],
+                            env=env, capture_output=True, text=True)
+    assert result.returncode and sqlstate in result.stderr, result.stderr
+
+
+def database(env, name):
+    run(env, "createdb", name)
+    return {**env, "PGDATABASE": name, "ConnectionStrings__DefaultConnection":
+            f"Host={env['PGHOST']};Port={env['PGPORT']};Username={env['PGUSER']};Database={name}"}
+
+
+def migrate(env, target="InitialDemo"):
+    run(env, "dotnet", "ef", "database", "update", target, "--configuration", "Release", "--no-build")
+
+
+def call(url, path, method="GET", token=None, body=None, status=200):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    data = json.dumps(body).encode() if body is not None else None
+    try:
+        response = urlopen(Request(url + "/api" + path, data=data, headers=headers, method=method), timeout=10)
+    except HTTPError as error:
+        response = error
+    with response:
+        assert response.status == status, f"{method} {path}: expected {status}, got {response.status}"
+        payload = response.read()
+        return json.loads(payload) if payload and status < 500 else None
+
+
+@contextmanager
+def server(env, directory):
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{probe.getsockname()[1]}"
+    with (directory / "api.log").open("w") as log:
+        app = subprocess.Popen(APP + ["--urls", url], cwd=BACKEND, env=env, stdout=log, stderr=log)
+        try:
+            for attempt in range(100):
+                if app.poll() is not None:
+                    raise RuntimeError("API stopped before accepting requests")
+                try:
+                    call(url, "/auth/me", status=401)
+                    break
+                except URLError:
+                    time.sleep(0.1)
+            else:
+                raise RuntimeError("API startup timed out")
+            yield url
+        finally:
+            app.terminate()
+            app.wait(timeout=15)
+
+
+def login(url, env, username, role):
+    reply = call(url, "/auth/login", "POST", body={"username": username, "password": env["Demo__Password"]})
+    token = reply["accessToken"]
+    user = reply["user"]
+    assert (reply["tokenType"], reply["expiresIn"]) == ("Bearer", 900)
+    assert user["role"] == role and user["username"] == username
+    assert call(url, "/auth/me", token=token) == user
+    header, payload, _ = token.split(".")
+    decode = lambda part: json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+    claims = decode(payload)
+    assert decode(header)["alg"] == "HS256" and claims["sub"] == str(user["id"]) and claims["role"] == role
+    assert claims["iss"] == env["Jwt__Issuer"] and claims["aud"] == env["Jwt__Audience"]
+    assert claims["exp"] - claims["iat"] == 900 and claims["jti"] and isinstance(claims["ver"], int)
+    return token
+
+
+def check_stock(url, token, mugs, books):
+    stock = call(url, "/inventory", token=token)
+    assert [(i["sku"], i["onHand"], i["reserved"], i["available"], i["isLowStock"]) for i in stock] == [
+        ("LY-SU", *mugs), ("SO-TAY", *books)]
+    assert [(i["name"], i["category"], i["unit"], i["minimumStock"]) for i in stock] == [
+        ("Ly sứ HCMUE", "Đồ uống", "Cái", 3), ("Sổ tay HCMUE", "Văn phòng phẩm", "Quyển", 1)]
+
+
+def check_clean(env, folder):
+    migrate(env)
+    migrate(env, "0")
+    migrate(env)
+    run(env, *APP, "--seed", "clean")
+    run(env, *APP, "--seed", "clean")
+    assert sql(env, "SELECT count(*) FROM users") == "3"
+    assert sql(env, "SELECT count(*) FROM stock_requests") == "0"
+    backup = str(folder / "opening.dump")
+    run(env, "pg_dump", "-Fc", "-f", backup)
+    restored = database(env, "restored")
+    run(restored, "pg_restore", "--exit-on-error", "--no-owner", "-d", "restored", backup)
+    assert sql(restored, "SELECT sku,on_hand,reserved FROM items ORDER BY sku") == "LY-SU|10|0\nSO-TAY|5|0"
+
+    with server(restored, folder) as url:
+        for username, role in [("demo_thukho", "CLERK"), ("demo_quanly", "MANAGER"), ("demo_yeucau", "REQUESTER")]:
+            token = login(url, env, username, role)
+            check_stock(url, token, (10, 0, 10, False), (5, 0, 5, False))
+        call(url, "/issues/1", token=token, status=403)
+        other = login(url, env, username, role)
+        call(url, "/auth/logout", "POST", token, status=204)
+        for revoked in [token, other]:
+            call(url, "/auth/me", token=revoked, status=401)
+        token = login(url, env, username, role)
+        sql(restored, "UPDATE users SET is_active=false WHERE username='demo_yeucau'")
+        call(url, "/inventory", token=token, status=401)
+        blocked = call(url, "/auth/login", "POST", body={"username": username, "password": env["Demo__Password"]}, status=401)
+        wrong = call(url, "/auth/login", "POST", body={"username": "demo_thukho", "password": "wrong"}, status=401)
+        assert blocked["title"] == wrong["title"]
+        sql(restored, "UPDATE users SET is_active=true WHERE username='demo_yeucau'")
+        call(url, "/auth/me", token=token, status=401)
+        token = login(url, env, username, role)
+        user_id = call(url, "/auth/me", token=token)["id"]
+        assignments = [f"INSERT INTO warehouse_clerks VALUES ({user_id}, 'A', 'B')",
+                       f"INSERT INTO warehouse_managers VALUES ({user_id}, 'A', 1)"]
+        def assign(statement):
+            return subprocess.run(["psql", "-Xq", "-v", "VERBOSITY=verbose", "-c", statement],
+                                  env=restored, capture_output=True, text=True)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(assign, assignments))
+        assert sum(r.returncode == 0 for r in results) == 1
+        assert any("23514" in r.stderr for r in results)
+        call(url, "/auth/me", token=token, status=401)
+    rejected(env, "UPDATE users SET username='demo_yeucau' WHERE username='demo_thukho'", "23505")
+    for assignment in ["reserved=11", "reserved=-1", "damaged=-1", "on_hand=-1", "minimum_stock=-1"]:
+        rejected(env, "UPDATE items SET " + assignment + " WHERE sku='LY-SU'", "23514")
+    run(env, "dotnet", "../tests/Reservations/bin/Release/net10.0/Reservations.dll")
+    print("PASS  competing BM02 requests: only A holds 7 mugs, B reports 7 requested / 3 available and holds no books", flush=True)
+    print("PASS  migration up/down/up, clean, restore, JWT, logout, role exclusion, unique and stock constraints", flush=True)
+
+
+def ready_issue(url, clerk, manager, request_id, quantities):
+    body = {"preparedInFull": True, "lines": [{"sku": sku, "preparedQuantity": q} for sku, q in quantities]}
+    path = f"/requests/{request_id}/issues"
+    issue = call(url, path, "POST", clerk, body, 201)
+    assert issue["status"] == "PENDING" and all(l["issuedQuantity"] == 0 for l in issue["lines"])
+    assert call(url, path, "POST", clerk, body, 409)["code"] == "ISSUE_ALREADY_EXISTS"
+    path = f"/issues/{issue['id']}"
+    ready = call(url, path + "/approve", "POST", manager)
+    assert ready["status"] == "READY"
+    return path, {"deliveredInFull": True, "signedReceipt": True, "conditionNote": "Hàng nguyên vẹn",
+                  "leftAt": ready["approvedAt"],
+                  "lines": [{"sku": sku, "issuedQuantity": q} for sku, q in quantities]}
+
+
+def check_fixture(env, folder):
+    migrate(env)
+    seed = run(env, *APP, "--seed", "issue-fixture")
+    request_id = int(sql(env, "SELECT id FROM stock_requests WHERE status='APPROVED'"))
+    assert f"requestId={request_id}" in seed
+    assert sql(env, "SELECT count(*) FROM stock_issues") == "0"
+    assert sql(env, "SELECT quantity,available_at_creation FROM stock_request_lines") == "7|10"
+    with server(env, folder) as url:
+        clerk = login(url, env, "demo_thukho", "CLERK")
+        manager = login(url, env, "demo_quanly", "MANAGER")
+        check_stock(url, clerk, (10, 7, 3, False), (5, 0, 5, False))
+        path, body = ready_issue(url, clerk, manager, request_id, [("LY-SU", 7)])
+        local_time = datetime.fromisoformat(body["leftAt"]).replace(tzinfo=None).isoformat()
+        call(url, path + "/complete", "POST", clerk, {**body, "leftAt": local_time}, 400)
+        for delta in [-1, 60]:
+            at = datetime.fromisoformat(body["leftAt"]) + timedelta(seconds=delta)
+            call(url, path + "/complete", "POST", clerk, {**body, "leftAt": at.isoformat()}, 400)
+        sql(env, "UPDATE items SET reserved=8 WHERE sku='LY-SU'")
+        assert call(url, path + "/complete", "POST", clerk, body, 409)["code"] == "INVALID_STATE"
+        sql(env, "UPDATE items SET reserved=7 WHERE sku='LY-SU'")
+        done = call(url, path + "/complete", "POST", clerk, body)
+        assert done["status"] == "COMPLETED" and done["lines"][0]["issuedQuantity"] == 7
+        assert call(url, path + "/complete", "POST", clerk, body) == done
+        for mode in ["issue-fixture", "clean"]:
+            run(env, *APP, "--seed", mode)
+        assert sql(env, "SELECT status FROM stock_requests") == "COMPLETED"
+        check_stock(url, clerk, (3, 0, 3, True), (5, 0, 5, False))
+        print(f"PASS  fixture DX-{request_id:04d}, {done['code']}, balance 10/7/3 -> 3/0/3, replay and reseed", flush=True)
+
+        # A separate approved BM02 with one mug and one notebook for fault injection.
+        second = int(sql(env, """
+            INSERT INTO stock_requests(requester_id,created_by_id,created_at,department,receiver,purpose,
+                needed_on,status,reviewed_by_id,reviewed_at)
+            SELECT requester_id,created_by_id,created_at,department,receiver,purpose,needed_on,
+                'APPROVED',reviewed_by_id,reviewed_at FROM stock_requests RETURNING id"""))
+        sql(env, f"""BEGIN;
+            INSERT INTO stock_request_lines SELECT {second}, sku, 1, on_hand FROM items;
+            UPDATE items SET reserved=1;
+            COMMIT""")
+        path, body = ready_issue(url, clerk, manager, second, [("LY-SU", 1), ("SO-TAY", 1)])
+        before = call(url, path, token=clerk)
+        sql(env, """
+            CREATE SEQUENCE test_update_number;
+            CREATE FUNCTION fail_second_line() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF nextval('test_update_number') = 2 THEN RAISE EXCEPTION 'test rollback'; END IF;
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER fail_handover BEFORE UPDATE OF on_hand ON items
+                FOR EACH ROW EXECUTE FUNCTION fail_second_line();""")
+        call(url, path + "/complete", "POST", clerk, body, 500)
+        assert sql(env, "SELECT last_value FROM test_update_number") == "2"
+        assert before == call(url, path, token=clerk)
+        assert sql(env, f"SELECT status FROM stock_requests WHERE id={second}") == "APPROVED"
+        check_stock(url, clerk, (3, 1, 2, True), (5, 1, 4, False))
+        sql(env, "DROP TRIGGER fail_handover ON items")
+        assert call(url, path + "/complete", "POST", clerk, body)["status"] == "COMPLETED"
+        check_stock(url, clerk, (2, 0, 2, True), (4, 0, 4, False))
+        print("PASS  second-line rollback preserves both documents, issued quantities and both stock balances", flush=True)
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="warehouse-test-") as tmp:
+        folder = Path(tmp)
+        env = {**os.environ, "PGHOST": tmp, "PGPORT": "5432", "PGUSER": "demo_test", "PGDATABASE": "postgres",
+               "Jwt__Issuer": "demo-test", "Jwt__Audience": "demo-client", "Demo__Password": secrets.token_urlsafe(24),
+               "Jwt__SigningKeyBase64": base64.b64encode(secrets.token_bytes(32)).decode()}
+        data = str(folder / "pgdata")
+        run(env, "initdb", "-D", data, "-U", env["PGUSER"], "-A", "trust", "--no-locale", "-E", "UTF8")
+        run(env, "pg_ctl", "-D", data, "-l", str(folder / "postgres.log"),
+            "-o", f"-k {tmp} -c listen_addresses='' -p 5432", "-w", "start")
+        try:
+            check_clean(database(env, "opening"), folder)
+            check_fixture(database(env, "fixture"), folder)
+        finally:
+            run(env, "pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
+
+
+if __name__ == "__main__":
+    main()

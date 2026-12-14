@@ -252,6 +252,10 @@ namespace WarehouseManagement.Data.Migrations
 
                     b.ToTable("stock_issues", null, t =>
                         {
+                            t.HasCheckConstraint("ck_stock_issues_approver", "approved_by_id <> created_by_id");
+
+                            t.HasCheckConstraint("ck_stock_issues_handover", "status <> 'COMPLETED' OR (signed_receipt AND coalesce(condition_note, '') ~ '[^[:space:]]'\nAND handed_over_by_id IS NOT NULL AND approved_at IS NOT NULL AND left_at IS NOT NULL\nAND completed_at IS NOT NULL AND left_at BETWEEN approved_at AND completed_at)");
+
                             t.HasCheckConstraint("ck_stock_issues_status", "status IN ('PENDING', 'READY', 'COMPLETED')");
                         });
                 });
@@ -363,7 +367,11 @@ namespace WarehouseManagement.Data.Migrations
 
                     b.ToTable("stock_requests", null, t =>
                         {
-                            t.HasCheckConstraint("ck_stock_requests_rejection_reason", "status <> 'REJECTED' OR btrim(coalesce(rejection_reason, '')) <> ''");
+                            t.HasCheckConstraint("ck_stock_requests_needed_on", "needed_on >= (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date");
+
+                            t.HasCheckConstraint("ck_stock_requests_rejection_reason", "status <> 'REJECTED' OR coalesce(rejection_reason, '') ~ '[^[:space:]]'");
+
+                            t.HasCheckConstraint("ck_stock_requests_reviewer", "reviewed_by_id <> created_by_id");
 
                             t.HasCheckConstraint("ck_stock_requests_status", "status IN ('PENDING', 'APPROVED', 'REJECTED', 'COMPLETED')");
                         });

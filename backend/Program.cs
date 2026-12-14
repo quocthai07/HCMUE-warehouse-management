@@ -1,45 +1,53 @@
-using WarehouseManagement;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using WarehouseManagement.Common;
+using WarehouseManagement.Data;
+using WarehouseManagement.Modules.Auth;
+using WarehouseManagement.Modules.Inventory;
+using WarehouseManagement.Modules.StockIssues;
 
 var builder = WebApplication.CreateBuilder(args);
+var connection = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("Thiếu ConnectionStrings__DefaultConnection.");
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
+builder.Services.AddDbContext<WarehouseDbContext>(options => options.UseNpgsql(connection));
+builder.Services.AddScoped<DemoSeeder>();
+builder.Services.AddScoped<StockService>();
+builder.Services.AddScoped<StockIssueService>();
+builder.Services.AddScoped<PasswordHasher<User>>();
+builder.Services.AddSingleton<JwtOptions>();
+builder.Services.AddSingleton<TokenService>();
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<JwtOptions>(TokenService.ConfigureBearer);
+builder.Services.AddAuthorization();
 builder.Services.AddOpenApi();
 
 builder.Services.AddWarehouseServices(builder.Configuration);
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
+if (args.Contains("--seed"))
 {
-    app.MapOpenApi();
+    if (args is not ["--seed", "clean" or "issue-fixture"])
+        throw new ArgumentException("Dùng --seed clean hoặc --seed issue-fixture.");
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<DemoSeeder>().RunAsync(args[1]);
+    return;
 }
+
+app.Services.GetRequiredService<JwtOptions>();
+if (app.Environment.IsDevelopment())
+    app.MapOpenApi().RequireAuthorization();
 
 app.UseHttpsRedirection();
+app.UseAuthentication();
+app.UseAuthorization();
 
-var summaries = new[]
-{
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
-
-app.MapGet("/weatherforecast", () =>
-{
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
+var api = app.MapGroup("/api").RequireAuthorization().AddEndpointFilter(ApiErrors.HandleAsync);
+api.MapAuthEndpoints();
+api.MapInventoryEndpoints();
+api.MapIssueEndpoints();
 
 app.Run();
-
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}

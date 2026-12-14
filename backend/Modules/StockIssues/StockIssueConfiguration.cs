@@ -8,8 +8,16 @@ public class StockIssueConfiguration : IEntityTypeConfiguration<StockIssue>
 {
     public void Configure(EntityTypeBuilder<StockIssue> builder)
     {
-        builder.ToTable("stock_issues", t => t.HasCheckConstraint(
-            "ck_stock_issues_status", "status IN ('PENDING', 'READY', 'COMPLETED')"));
+        builder.ToTable("stock_issues", t =>
+        {
+            t.HasCheckConstraint("ck_stock_issues_status", "status IN ('PENDING', 'READY', 'COMPLETED')");
+            t.HasCheckConstraint("ck_stock_issues_approver", "approved_by_id <> created_by_id");
+            t.HasCheckConstraint("ck_stock_issues_handover", """
+                status <> 'COMPLETED' OR (signed_receipt AND coalesce(condition_note, '') ~ '[^[:space:]]'
+                AND handed_over_by_id IS NOT NULL AND approved_at IS NOT NULL AND left_at IS NOT NULL
+                AND completed_at IS NOT NULL AND left_at BETWEEN approved_at AND completed_at)
+                """);
+        });
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
