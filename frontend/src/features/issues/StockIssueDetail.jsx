@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
-import { approveIssue, completeIssue, getIssue } from './issueApi.js'
+import { approveIssue, completeIssue, getIssue, rejectIssue } from './issueApi.js'
 import { ISSUE_STATUS_LABELS, formatTime, lineErrors } from './issueFormat.js'
 import PrintIssue from './PrintIssue.jsx'
 import IssueError from './IssueError.jsx'
 import HandoverForm from './HandoverForm.jsx'
 import './issues.css'
 
-export default function StockIssueDetail({ issueId, role }) {
+export default function StockIssueDetail({ issueId, role, onChange }) {
   const [issue, setIssue] = useState(null)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(true)
   const [reload, setReload] = useState(0)
+  const [reason, setReason] = useState('')
   const [checked, setChecked] = useState(false)
 
   useEffect(() => {
@@ -37,6 +38,7 @@ export default function StockIssueDetail({ issueId, role }) {
     setError(null)
     try {
       setIssue(await action())
+      await onChange()
     } catch (err) {
       setError(err)
     } finally {
@@ -58,6 +60,7 @@ export default function StockIssueDetail({ issueId, role }) {
     ['Mục đích', issue.purpose], ['Duyệt đề xuất', formatTime(issue.requestReviewedAt)], ['Lập phiếu xuất', formatTime(issue.createdAt)],
     ['Mã người lập', issue.createdById], ['Mã người duyệt', issue.approvedById], ['Duyệt phiếu xuất', formatTime(issue.approvedAt)],
   ]
+  if (issue.status === 'REJECTED') fields.push(['Mã người từ chối', issue.rejectedById], ['Lý do từ chối', issue.rejectionReason], ['Thời điểm từ chối', formatTime(issue.rejectedAt)])
   if (completed) fields.push(
     ['Ký nhận', issue.signedReceipt ? 'Đã ký nhận' : 'Chưa ký'], ['Tình trạng hàng', issue.conditionNote], ['Mã người bàn giao', issue.handedOverById],
     ['Rời kho', formatTime(issue.leftAt)], ['Hoàn tất', formatTime(issue.completedAt)], ['Ghi chú', issue.notes],
@@ -85,12 +88,19 @@ export default function StockIssueDetail({ issueId, role }) {
           <td>{line.sku}</td><td>{line.name}</td><td>{line.approvedQuantity} {line.unit}</td><td>{line.issuedQuantity}</td>
         </tr>)}</tbody>
       </table></div>}
-    {role === 'MANAGER' && issue.status === 'PENDING' && <div className="issue-actions">
+    {role === 'MANAGER' && issue.status === 'PENDING' && <div className="issue-panel">
+      <label className="field">Lý do từ chối
+        <textarea maxLength={250} rows="2" value={reason} onChange={e => setReason(e.target.value)}/>
+        <small>Từ chối sẽ đóng cả đề xuất gốc và giải phóng toàn bộ số lượng đã giữ chỗ.</small>
+      </label>
+      <div className="issue-actions">
+      <button className="btn btn-danger" disabled={busy || !reason.trim()} onClick={() => run(() => rejectIssue(issueId, reason))}>Từ chối phiếu xuất</button>
       <label className="doc-check"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)}/>
         Đã đối chiếu đề xuất gốc và lượng hàng giữ chỗ.</label>
       <button className="btn btn-primary" disabled={busy || !checked} onClick={() => run(() => approveIssue(issueId))}>
-        {busy ? 'Đang duyệt…' : 'Duyệt phiếu xuất'}
+        {busy ? 'Đang xử lý…' : 'Duyệt phiếu xuất'}
       </button>
+      </div>
     </div>}
     <IssueError error={error}/>
   </section>

@@ -1,72 +1,19 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyAction, createInitialState, reportRows } from '../src/warehouse.js'
-import { createIssue, approveIssue, completeIssue, getIssue } from '../src/features/issues/issueApi.js'
-import { documentId, lineErrors, issueRole, toVietnamIso } from '../src/features/issues/issueFormat.js'
+import { createIssue, approveIssue, completeIssue, rejectIssue, getIssue } from '../src/features/issues/issueApi.js'
+import { documentId, lineErrors, toVietnamIso } from '../src/features/issues/issueFormat.js'
 
-const create = {
-  kind: 'createDocument',
-  doc: {
-    type: 'issue', requestId: 'DX-0002', preparedInFull: true,
-    lines: [{ sku: 'HCM-LY-01', qty: 30 }, { sku: 'HCM-BINH-01', qty: 10 }],
-  },
-}
-
-test('BM03 chỉ lập một lần từ đề xuất đã duyệt và khớp mọi dòng', () => {
-  const initial = createInitialState()
-  const [manager, keeper] = initial.users
-  assert.throws(() => applyAction(initial, manager, create), /quyền/)
-  for (const fields of [{ preparedInFull: false }, { requestId: 'DX-0001' }, { lines: create.doc.lines.slice(1) }]) {
-    assert.throws(() => applyAction(initial, keeper, { ...create, doc: { ...create.doc, ...fields } }))
-  }
-  const pending = applyAction(initial, keeper, create)
-  assert.throws(() => applyAction(pending, keeper, create), /đã có/)
-  assert.deepEqual(pending.items, initial.items)
-})
-
-test('Duyệt chưa trừ tồn, bàn giao đủ có ký nhận trừ tồn một lần và đóng BM02', () => {
-  const initial = createInitialState()
-  const [manager, keeper] = initial.users
-  const pending = applyAction(initial, keeper, create)
-  const id = pending.documents[0].id
-  const review = { kind: 'reviewDocument', id, decision: 'approve' }
-  assert.throws(() => applyAction(pending, keeper, review), /quyền/)
-  const ready = applyAction(pending, manager, review)
-  assert.deepEqual(ready.items, initial.items)
-  const handover = {
-    kind: 'handover', id, signedReceipt: true, deliveredInFull: true,
-    conditionNote: 'Nguyên vẹn', leftAt: new Date().toISOString(),
-    lines: create.doc.lines.map(line => ({ sku: line.sku, issuedQuantity: line.qty })),
-  }
-  for (const changes of [{ signedReceipt: false }, { deliveredInFull: false }, { conditionNote: ' ' }, { leftAt: '2020-01-01' }, { lines: handover.lines.slice(1) }]) {
-    assert.throws(() => applyAction(ready, keeper, { ...handover, ...changes }))
-  }
-  const done = applyAction(ready, keeper, handover)
-  assert.equal(done.documents.find(d => d.id === create.doc.requestId).status, 'completed')
-  assert.equal(done.documents.find(d => d.id === id).status, 'completed')
-  assert.throws(() => applyAction(done, keeper, handover))
-  for (const { sku, qty } of create.doc.lines) {
-    const before = initial.items.find(item => item.sku === sku)
-    const after = done.items.find(item => item.sku === sku)
-    assert.equal(after.onHand, before.onHand - qty)
-    assert.equal(after.reserved, before.reserved - qty)
-    assert.equal(reportRows(done, { sku })[0].closing, after.onHand)
-  }
-})
-
-test('Chuẩn hóa mã long, vai trò và giờ Việt Nam', () => {
+test('Chuẩn hóa mã long và giờ Việt Nam', () => {
   assert.equal(documentId('px-0007', 'PX'), '7')
   assert.equal(documentId('9223372036854775807', 'DX'), '9223372036854775807')
   for (const bad of ['PX-0', '9223372036854775808', '-1', 'DX-0010', '3e2', '../1']) {
     assert.throws(() => documentId(bad, 'PX'))
   }
   assert.equal(toVietnamIso('2026-12-14T07:15'), '2026-12-14T07:15:00+07:00')
-  assert.equal(issueRole('invalid'), null)
-  const payload = Buffer.from(JSON.stringify({ roles: ['CLERK'] })).toString('base64url')
-  assert.equal(issueRole('test.' + payload + '.test'), 'CLERK')
+
 })
 
-test('Bốn API gửi đúng đường dẫn, Bearer và JSON, giữ chi tiết lỗi theo SKU', async t => {
+test('Năm API gửi đúng đường dẫn, Bearer và JSON, giữ chi tiết lỗi theo SKU', async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: key => key === 'accessToken' ? 'test-token' : null } })
   t.after(() => {
@@ -85,11 +32,13 @@ test('Bốn API gửi đúng đường dẫn, Bearer và JSON, giữ chi tiết 
   await getIssue('PX-0004')
   await approveIssue(4)
   await completeIssue(4, completed)
+  await rejectIssue(5, 'Hủy')
   assert.deepEqual(calls, [
     ['/api/requests/3/issues', 'POST', prepared],
     ['/api/issues/4', 'GET', null],
     ['/api/issues/4/approve', 'POST', null],
     ['/api/issues/4/complete', 'POST', completed],
+    ['/api/issues/5/reject', 'POST', { reason: 'Hủy' }],
   ])
   fetch.mock.mockImplementation(async () => Response.json({
     title: 'Thiếu hàng', code: 'INSUFFICIENT_STOCK', items: [{ sku: 'LY', requested: 5, available: 2 }],

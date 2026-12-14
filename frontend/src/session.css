@@ -1,0 +1,14 @@
+.login-page { min-height: 100dvh; display: grid; grid-template-columns: 48% 1fr; background: white; }
+.login-brand { display: flex; flex-direction: column; background: var(--primary); color: white; overflow: hidden; }
+.login-brand .brand { margin: 8% 10%; }
+.login-brand p { font-size: clamp(2rem,3.25vw,4.5rem); margin: auto 10% 0; letter-spacing: -.045em; font-weight: 600; line-height: 1.28; }
+.login-brand p span { color: #a9e0fa; }
+.login-brand .campus { margin-inline: 0; }
+.login-body { display: grid; place-items: center; padding: 24px; }
+.login-body form { display: grid; gap: 22px; width: min(100%,410px); }
+.login-body h1 { font-size: clamp(1.55rem,3vw,2rem); margin-bottom: 8px; letter-spacing: -.04em; }
+.login-body input { min-height: 49px; }
+.login-body .btn { min-height: 50px; font-size: 1rem; }
+.profile { color: var(--text); background: transparent; border: 0; text-align: left; }
+.sidebar-foot button { background: transparent; border: 0; width: 100%; }
+@media(max-width:780px) { .login-page { grid-template-columns: 1fr; } .login-brand { display: none; } }

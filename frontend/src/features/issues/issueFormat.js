@@ -4,6 +4,7 @@ export const ISSUE_STATUS_LABELS = {
   PENDING: 'Chờ duyệt',
   READY: 'Được phép bàn giao',
   COMPLETED: 'Hoàn tất',
+  REJECTED: 'Từ chối',
 }
 
 export function formatTime(iso) {
@@ -21,20 +22,6 @@ export function documentId(value, prefix) {
     throw new Error('Nhập số nguyên dương hoặc mã dạng ' + prefix + '-0001.')
   }
   return id
-}
-
-// Chỉ dùng để chọn giao diện. Không dùng kết quả giải mã thay cho xác thực phía máy chủ.
-export function issueRole(token) {
-  if (!token) return null
-  try {
-    const payload = token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')
-    const bytes = Uint8Array.from(atob(payload), character => character.charCodeAt(0))
-    const claims = JSON.parse(new TextDecoder().decode(bytes))
-    const roles = claims.role ?? claims.roles ?? claims['http://schemas.microsoft.com/ws/2008/06/identity/claims/role']
-    return [roles].flat().find(role => ['CLERK', 'MANAGER', 'REQUESTER'].includes(role)) ?? null
-  } catch {
-    return null
-  }
 }
 
 export function lineErrors(error) {

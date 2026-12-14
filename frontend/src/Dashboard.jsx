@@ -11,7 +11,6 @@ const docs = {
 const longDate = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone: 'Asia/Ho_Chi_Minh' })
 const shortDate = value => value.split('-').reverse().join('/')
 const fmt = number => number.toLocaleString('vi-VN')
-const art = { 'HCM-SO-01': 'notebook', 'HCM-LY-01': 'cup', 'HCM-AO-01': 'shirt', 'HCM-MK-01': 'keyring' }
 
 export default function Dashboard({ state, actor, navigate, openSearch }) {
   const requester = actor.role === 'requester'
@@ -38,6 +37,8 @@ export default function Dashboard({ state, actor, navigate, openSearch }) {
     ['Tạo phiếu xuất', 'outbound', 'issues', 'new'], ['Tạo phiếu nhập', 'plus', 'receipts', 'new'],
   ] : requester ? [
     ['Xem danh mục', 'box', 'inventory'], ['Tạo đề xuất', 'plus', 'requests', 'new'],
+  ] : !state.items.length && !documents.length ? [
+    ['Tạo tài khoản', 'users', 'users', 'new'], ['Thêm mặt hàng', 'plus', 'inventory', 'new'],
   ] : [
     ['Xem phiếu xuất', 'outbound', 'issues'], ['Xét duyệt', 'approve', 'approvals'],
   ]
@@ -118,7 +119,7 @@ function Activity({ state, navigate }) {
       </div>
       <p className="muted">{shortDate(series[0].date)} – {shortDate(series.at(-1).date)}</p>
       {top.map(([sku, quantity]) => <button className="rank" key={sku} onClick={() => navigate('inventory', 'sku-' + sku)}>
-        <span className="thumbnail"><img width="35" height="35" alt="" src={'/warehouse/' + (art[sku] || 'products') + '.svg'}/></span>
+        <span className="thumbnail"><img width="35" height="35" alt="" src="/warehouse/products.svg"/></span>
         <span>{state.items.find(item => item.sku === sku)?.name}<small>{sku}</small></span><b>{fmt(quantity)}</b>
       </button>)}
       {!top.length && <p className="empty-state">Chưa có hàng xuất trong kỳ.</p>}

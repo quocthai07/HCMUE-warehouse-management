@@ -1,14 +1,14 @@
 import { createPortal } from 'react-dom'
 import { formatTime, ISSUE_STATUS_LABELS } from './issueFormat.js'
 
-export default function PrintIssue({ issue, demo = false }) {
+export default function PrintIssue({ issue }) {
   const completed = issue.status === 'COMPLETED'
   return <>
     <button className="btn btn-secondary" type="button" onClick={() => window.print()}>In phiếu</button>
     {createPortal(<article className="print-issue">
       <header><b>KHO HÀNG QUÀ LƯU NIỆM HCMUE</b><span>Mẫu số BM03</span></header>
       <h1>PHIẾU XUẤT KHO VÀ BÀN GIAO</h1>
-      <p className="print-status">{demo && 'BẢN MINH HỌA · '}{ISSUE_STATUS_LABELS[issue.status] || issue.status}</p>
+      <p className="print-status">{ISSUE_STATUS_LABELS[issue.status] || issue.status}</p>
       <p>Số phiếu xuất <b>{issue.code}</b></p>
       <p>Ngày lập {formatTime(issue.createdAt)}</p>
       <p>Căn cứ phiếu đề xuất số <b>{issue.requestCode}</b> · Duyệt ngày {formatTime(issue.requestReviewedAt)}</p>

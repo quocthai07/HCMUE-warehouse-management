@@ -1,4 +1,5 @@
 const icons = {
+  logout: <path d="M10 3H4v18h6M9 12h12m-5-5 5 5-5 5"/>,
   search: <><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></>,
   bell: <><path d="M6 10a6 6 0 1 1 12 0c0 4 2 5 2 7H4c0-2 2-3 2-7ZM10 21h4"/></>,
   campus: <path d="M2 9h20L12 3 2 9Zm1 12h18M6 12v6m4-6v6m4-6v6m4-6v6M4 18h16"/>,

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ROLE_LABELS, available, isLow, today, reportRows } from './warehouse'
+import { useEffect, useRef, useState } from 'react'
+import { ROLE_LABELS, available, isLow, today } from './warehouse'
+import { request } from './api.js'
 import './management.css'
 
 const fmt = value => Number(value || 0).toLocaleString('vi-VN')
@@ -29,8 +30,8 @@ function ConfirmAction({ title, children, onConfirm, onCancel, confirmLabel, dan
     node.showModal()
     return () => { if (node.open) node.close() }
   }, [])
-  function submit() {
-    try { onConfirm() } catch (cause) { setError(errorText(cause)) }
+  async function submit() {
+    try { await onConfirm() } catch (cause) { setError(errorText(cause)) }
   }
   return <dialog ref={dialog} className="mg-confirm" onCancel={event => { event.preventDefault(); onCancel() }} aria-labelledby="confirm-title">
     <h2 id="confirm-title">{title}</h2><div className="muted">{children}</div>
@@ -51,7 +52,7 @@ function InventoryPage({ state, actor, dispatch, initialMode }) {
   const editorFocusKey = editor ? (editor.originalSku || '__new__') : ''
   const visibleItems = state.items.filter(item => actor.role !== 'requester' || item.active)
   const activeItems = visibleItems.filter(item => item.active)
-  const categories = [...new Set(visibleItems.map(item => item.category))].sort((a, b) => a.localeCompare(b, 'vi'))
+  const categories = [...new Set([...state.categories.map(c => c.name), ...visibleItems.map(i => i.category)])].sort((a, b) => a.localeCompare(b, 'vi'))
   const rows = visibleItems.filter(item => {
     const matchText = fold(`${item.sku} ${item.name} ${item.category}`).includes(fold(search))
     const matchStatus = !status || (status === 'active' && item.active) || (status === 'inactive' && !item.active) || (status === 'low' && isLow(item)) || (status === 'empty' && item.active && available(item) <= 0)
@@ -63,21 +64,21 @@ function InventoryPage({ state, actor, dispatch, initialMode }) {
     setEditor({ item: item ? { ...item } : blankItem(), originalSku: item?.sku || null })
   }
   function field(name, value) { setEditor(current => ({ ...current, item: { ...current.item, [name]: value } })) }
-  function save(event) {
+  async function save(event) {
     event.preventDefault()
     setError('')
     const item = { ...editor.item, sku: editor.item.sku.trim().toUpperCase(), name: editor.item.name.trim(), category: editor.item.category.trim(), unit: editor.item.unit.trim(), threshold: Number(editor.item.threshold) }
     if (!item.sku || !item.name || !item.category || !item.unit) { setError('Vui lòng điền đầy đủ mã, tên, nhóm và đơn vị tính.'); return }
     if (!Number.isInteger(item.threshold) || item.threshold < 0) { setError('Ngưỡng cảnh báo phải là số nguyên từ 0 trở lên.'); return }
     try {
-      dispatch({ kind: 'saveItem', item, ...(editor.originalSku ? { originalSku: editor.originalSku } : {}) })
+      await dispatch({ kind: 'saveItem', item, ...(editor.originalSku ? { originalSku: editor.originalSku } : {}) })
       setEditor(null)
     } catch (cause) { setError(errorText(cause)) }
   }
-  function toggle(item) {
+  async function toggle(item) {
     setError('')
     if (item.active) { setPending(item); return }
-    try { dispatch({ kind: 'toggleItem', sku: item.sku }) } catch (cause) { setError(errorText(cause)) }
+    try { await dispatch({ kind: 'toggleItem', sku: item.sku }) } catch (cause) { setError(errorText(cause)) }
   }
   return <div className="management-page">
     <div className="mg-metrics">
@@ -90,11 +91,12 @@ function InventoryPage({ state, actor, dispatch, initialMode }) {
       <div className="mg-section-heading"><div><h2 id="item-editor-title">{editor.originalSku ? 'Cập nhật danh mục mặt hàng' : 'Thêm mặt hàng mới'}</h2><p className="muted">Thông tin danh mục và ngưỡng cảnh báo tồn kho.</p></div><button className="btn btn-secondary" type="button" onClick={() => { setEditor(null); setError('') }}>Đóng</button></div>
       <form onSubmit={save}>
         <div className="form-grid mg-item-form">
-          <label className="field">Mã mặt hàng *<input ref={nameInput} required maxLength={32} value={editor.item.sku} onChange={event => field('sku', event.target.value)} placeholder="VD: ST-HCMUE-01" autoComplete="off" /></label>
+          <label className="field">Mã mặt hàng *<input ref={nameInput} readOnly={!!editor.originalSku} required maxLength={32} value={editor.item.sku} onChange={event => field('sku', event.target.value)} placeholder="VD: ST-HCMUE-01" autoComplete="off" /></label>
           <label className="field">Tên mặt hàng *<input required maxLength={120} value={editor.item.name} onChange={event => field('name', event.target.value)} placeholder="Tên quà lưu niệm hoặc mặt hàng" /></label>
           <label className="field">Nhóm mặt hàng *<input required list="item-categories" maxLength={80} value={editor.item.category} onChange={event => field('category', event.target.value)} placeholder="VD: Văn phòng phẩm" /><datalist id="item-categories">{categories.map(value => <option key={value} value={value} />)}</datalist></label>
           <label className="field">Đơn vị tính *<input required maxLength={20} value={editor.item.unit} onChange={event => field('unit', event.target.value)} placeholder="VD: Cái, bộ, quyển" /></label>
           <label className="field">Ngưỡng cảnh báo *<input required type="number" min="0" step="1" value={editor.item.threshold} onChange={event => field('threshold', event.target.value)} /><small className="muted">Cảnh báo khi tồn thực tế nhỏ hơn hoặc bằng ngưỡng.</small></label>
+          <label className="field">Quy cách<input maxLength={250} value={editor.item.description || ''} onChange={event => field('description', event.target.value)} placeholder="Ví dụ: Hộp 10 chiếc" /></label>
           <div className="mg-form-note">{editor.originalSku ? <>Số lượng tồn được cập nhật qua chứng từ nhập, xuất và kiểm kê. Mã mặt hàng có lịch sử phát sinh được giữ nguyên.</> : <>Mặt hàng mới bắt đầu với tồn kho bằng 0. Lập phiếu nhập để ghi nhận số lượng vào kho.</>}</div>
         </div>
         {error && <p className="error-banner" role="alert">{error}</p>}
@@ -114,7 +116,7 @@ function InventoryPage({ state, actor, dispatch, initialMode }) {
       </tr>)}</tbody></table></div> : <Empty>Thử đổi từ khóa hoặc bộ lọc để tìm mặt hàng phù hợp.</Empty>}
       <div className="mg-table-footer"><span>{fmt(rows.length)} / {fmt(visibleItems.length)} mặt hàng</span><span>Khả dụng = Tồn thực tế − Giữ chỗ</span></div>
     </section>
-    {pending && <ConfirmAction title="Ngừng sử dụng mặt hàng?" confirmLabel="Ngừng sử dụng" onCancel={() => setPending(null)} onConfirm={() => { dispatch({ kind: 'toggleItem', sku: pending.sku }); setPending(null) }}><p><strong>{pending.name}</strong> ({pending.sku}) sẽ được ngừng sử dụng. Lịch sử nhập, xuất và kiểm kê vẫn được giữ lại.</p></ConfirmAction>}
+    {pending && <ConfirmAction title="Ngừng sử dụng mặt hàng?" confirmLabel="Ngừng sử dụng" onCancel={() => setPending(null)} onConfirm={async () => { await dispatch({ kind: 'toggleItem', sku: pending.sku }); setPending(null) }}><p><strong>{pending.name}</strong> ({pending.sku}) sẽ được ngừng sử dụng. Lịch sử nhập, xuất và kiểm kê vẫn được giữ lại.</p></ConfirmAction>}
   </div>
 }
 
@@ -132,18 +134,18 @@ function UsersPage({ state, actor, dispatch, initialMode }) {
   function select(user) { setEditor({ ...user }); setError('') }
   function create() { setEditor(blankUser()); setError(''); requestAnimationFrame(() => usernameInput.current?.focus()) }
   function field(name, value) { setEditor(current => ({ ...current, [name]: value })) }
-  function save(event) {
+  async function save(event) {
     event.preventDefault()
     setError('')
     const user = { ...editor, name: editor.name.trim(), username: editor.username.trim(), department: editor.department.trim() }
     if (!user.name || !user.username || !user.department) { setError('Vui lòng điền đầy đủ tên đăng nhập, họ tên và bộ phận.'); return }
     if (!/^[a-zA-Z0-9_.-]{3,40}$/.test(user.username)) { setError('Tên đăng nhập gồm 3–40 ký tự chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch nối.'); return }
-    try { dispatch({ kind: 'saveUser', user }); if (!editor.id) setEditor(blankUser()) } catch (cause) { setError(errorText(cause)) }
+    try { await dispatch({ kind: 'saveUser', user }); if (!editor.id) setEditor(blankUser()) } catch (cause) { setError(errorText(cause)) }
   }
-  function toggle(user) {
+  async function toggle(user) {
     setError('')
     if (user.active) { setPending(user); return }
-    try { dispatch({ kind: 'toggleUser', id: user.id }); if (editor.id === user.id) setEditor(current => ({ ...current, active: true })) } catch (cause) { setError(errorText(cause)) }
+    try { await dispatch({ kind: 'toggleUser', id: user.id }); if (editor.id === user.id) setEditor(current => ({ ...current, active: true })) } catch (cause) { setError(errorText(cause)) }
   }
   const initials = editor.name.trim().split(/\s+/).filter(Boolean).slice(-2).map(part => part[0]).join('').toUpperCase() || 'ND'
   return <div className="management-page">
@@ -164,7 +166,9 @@ function UsersPage({ state, actor, dispatch, initialMode }) {
             <label className="field">Tên đăng nhập *<input ref={usernameInput} required value={editor.username} onChange={event => field('username', event.target.value)} maxLength={40} autoComplete="off" placeholder="VD: thukho_thai" /></label>
             <label className="field">Họ và tên *<input required value={editor.name} onChange={event => field('name', event.target.value)} maxLength={100} placeholder="Họ tên đầy đủ" /></label>
             <label className="field mg-full-width">Bộ phận *<input required value={editor.department} onChange={event => field('department', event.target.value)} maxLength={100} placeholder="VD: Ban Quản lý Kho" /></label>
-            <label className="field mg-full-width">Nhóm quyền *<select value={editor.role} onChange={event => field('role', event.target.value)}>{roles.map(value => <option key={value} value={value}>{ROLE_LABELS[value]}</option>)}</select></label>
+            <label className="field">Điện thoại<input type="tel" maxLength={20} value={editor.phone || ''} onChange={event => field('phone', event.target.value)} autoComplete="off" /></label>
+            {!editor.id && <label className="field mg-full-width">Mật khẩu ban đầu (10–128 ký tự) *<input type="password" required autoComplete="new-password" minLength={10} maxLength={128} value={editor.password || ''} onChange={event => field('password', event.target.value)}/></label>}
+            <label className="field mg-full-width">Nhóm quyền *<select disabled={editor.id === actor.id} value={editor.role} onChange={event => field('role', event.target.value)}>{roles.map(value => <option key={value} value={value}>{ROLE_LABELS[value]}</option>)}</select></label>
           </div>
           <div className="mg-role-note"><strong>Phạm vi quyền</strong><p>{editor.role === 'manager' ? 'Quản trị tài khoản, xét duyệt chứng từ và xem báo cáo kho.' : editor.role === 'keeper' ? 'Quản lý danh mục, tiếp nhận nhập kho, cấp phát và kiểm kê.' : 'Tra cứu mặt hàng, lập và theo dõi yêu cầu cấp phát.'}</p></div>
           {error && <p className="error-banner" role="alert">{error}</p>}
@@ -172,7 +176,7 @@ function UsersPage({ state, actor, dispatch, initialMode }) {
         </form>
       </section>
     </div>
-    {pending && <ConfirmAction title="Khóa tài khoản?" confirmLabel="Khóa tài khoản" onCancel={() => setPending(null)} onConfirm={() => { dispatch({ kind: 'toggleUser', id: pending.id }); if (editor.id === pending.id) setEditor(current => ({ ...current, active: false })); setPending(null) }}><p>Tài khoản <strong>{pending.username}</strong> của {pending.name} sẽ bị khóa. Các chứng từ và lịch sử thao tác của thành viên vẫn được giữ lại.</p></ConfirmAction>}
+    {pending && <ConfirmAction title="Khóa tài khoản?" confirmLabel="Khóa tài khoản" onCancel={() => setPending(null)} onConfirm={async () => { await dispatch({ kind: 'toggleUser', id: pending.id }); if (editor.id === pending.id) setEditor(current => ({ ...current, active: false })); setPending(null) }}><p>Tài khoản <strong>{pending.username}</strong> của {pending.name} sẽ bị khóa. Các chứng từ và lịch sử thao tác của thành viên vẫn được giữ lại.</p></ConfirmAction>}
   </div>
 }
 
@@ -181,11 +185,18 @@ function ReportsPage({ state, actor }) {
   const [draft, setDraft] = useState({ from: `${currentDay.slice(0, 7)}-01`, to: currentDay, sku: '' })
   const [query, setQuery] = useState(draft)
   const [error, setError] = useState('')
-  const result = useMemo(() => {
-    try { return { rows: reportRows(state, query), error: '' } } catch (cause) { return { rows: [], error: errorText(cause) } }
-  }, [state, query])
+  const [result, setResult] = useState({ rows: [] })
+  const filter = new URLSearchParams(query).toString()
+  useEffect(() => {
+    const controller = new AbortController()
+    request('/reports/stock-summary?' + filter, { signal: controller.signal })
+      .then(rows => { if (!controller.signal.aborted) setResult({ rows, filter }) })
+      .catch(err => { if (!controller.signal.aborted) setResult({ rows: [], filter, error: err.message }) })
+    return () => controller.abort()
+  }, [filter, query, state])
   if (actor.role !== 'manager') return <section className="panel"><Empty title="Bạn không có quyền xem báo cáo">Chức năng này dành cho quản lý kho.</Empty></section>
-  const rows = result.rows
+  const loading = result.filter !== filter
+  const rows = loading ? [] : result.rows
   const balanced = rows.filter(row => Math.abs(Number(row.opening) + Number(row.received) - Number(row.issued) + Number(row.adjusted) - Number(row.closing)) < 0.000001).length
   const changed = rows.filter(row => Number(row.received) || Number(row.issued) || Number(row.adjusted)).length
   const formatDay = value => value.split('-').reverse().join('/')
@@ -196,14 +207,10 @@ function ReportsPage({ state, actor }) {
     setError('')
     setQuery({ ...draft })
   }
-  function csvCell(value) {
-    let text = String(value ?? '')
-    if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`
-    return `"${text.replace(/"/g, '""')}"`
-  }
-  function exportCsv() {
-    const data = [['Mã mặt hàng', 'Tên mặt hàng', 'Đơn vị tính', 'Tồn đầu kỳ', 'Nhập trong kỳ', 'Xuất trong kỳ', 'Điều chỉnh', 'Tồn cuối kỳ'], ...rows.map(row => [row.sku, row.name, row.unit, row.opening, row.received, row.issued, row.adjusted, row.closing])]
-    const blob = new Blob(['\uFEFF', data.map(row => row.map(csvCell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8;' })
+  async function exportCsv() {
+    let blob
+    try { blob = await request('/reports/export?' + filter, { csv: true }) }
+    catch (err) { setError(err.message); return }
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -219,9 +226,10 @@ function ReportsPage({ state, actor }) {
       <form onSubmit={apply} className="mg-report-filters"><label className="field">Từ ngày<input required type="date" value={draft.from} onChange={event => setDraft(current => ({ ...current, from: event.target.value }))} /></label><label className="field">Đến ngày<input required type="date" min={draft.from || undefined} value={draft.to} onChange={event => setDraft(current => ({ ...current, to: event.target.value }))} /></label><label className="field mg-report-sku">Mặt hàng<select value={draft.sku} onChange={event => setDraft(current => ({ ...current, sku: event.target.value }))}><option value="">Tất cả mặt hàng</option>{state.items.map(item => <option key={item.sku} value={item.sku}>{item.sku} · {item.name}{!item.active ? ' (Ngừng sử dụng)' : ''}</option>)}</select></label><button className="btn btn-primary" type="submit">Xem báo cáo</button></form>
       {(error || result.error) && <p className="error-banner" role="alert">{error || result.error}</p>}
     </section>
+    {loading && <p role="status">Đang tải báo cáo…</p>}
     <div className="mg-metrics mg-report-metrics"><Metric label="Mặt hàng báo cáo" value={fmt(rows.length)} note={query.sku ? 'Đang lọc theo một mặt hàng' : 'Toàn bộ danh mục trong kho'} /><Metric label="Có biến động trong kỳ" value={fmt(changed)} note="Có nhập, xuất hoặc điều chỉnh" /><Metric label="Dòng dữ liệu cân đối" value={`${fmt(balanced)} / ${fmt(rows.length)}`} note="Tồn đầu + Nhập − Xuất ± Điều chỉnh = Tồn cuối" /></div>
     <section className="panel" aria-labelledby="report-table-title">
-      <div className="mg-section-heading"><div><h2 id="report-table-title">Chi tiết theo mặt hàng</h2><p className="muted">Kỳ báo cáo: <strong>{formatDay(query.from)} – {formatDay(query.to)}</strong></p></div><button className="btn btn-secondary" disabled={!rows.length || !!result.error} onClick={exportCsv}>Xuất CSV</button></div>
+      <div className="mg-section-heading"><div><h2 id="report-table-title">Chi tiết theo mặt hàng</h2><p className="muted">Kỳ báo cáo: <strong>{formatDay(query.from)} – {formatDay(query.to)}</strong></p></div><button className="btn btn-secondary" disabled={loading || !rows.length || !!result.error} onClick={exportCsv}>Xuất CSV</button></div>
       {rows.length ? <div className="table-scroll"><table className="data-table mg-report-table"><thead><tr><th scope="col">Mã / Tên mặt hàng</th><th scope="col">ĐVT</th><th scope="col" className="mg-number">Tồn đầu kỳ</th><th scope="col" className="mg-number">Nhập</th><th scope="col" className="mg-number">Xuất</th><th scope="col" className="mg-number">Điều chỉnh</th><th scope="col" className="mg-number">Tồn cuối kỳ</th></tr></thead><tbody>{rows.map(row => <tr key={row.sku}><td><strong className="mg-item-name">{row.name}</strong><span className="mg-code">{row.sku}</span></td><td>{row.unit}</td><td className="mg-number">{fmt(row.opening)}</td><td className="mg-number mg-text-success">{fmt(row.received)}</td><td className="mg-number">{fmt(row.issued)}</td><td className="mg-number">{Number(row.adjusted) > 0 ? '+' : ''}{fmt(row.adjusted)}</td><td className="mg-number"><strong className={row.closing < 0 ? 'mg-text-danger' : ''}>{fmt(row.closing)}</strong></td></tr>)}</tbody></table></div> : <Empty title="Chưa có dữ liệu báo cáo">Chọn mặt hàng hoặc kỳ báo cáo khác để xem số liệu.</Empty>}
       <div className="mg-table-footer"><span>{fmt(rows.length)} dòng dữ liệu</span><span>Số liệu dựa trên các giao dịch kho đã hoàn tất.</span></div>
     </section>
