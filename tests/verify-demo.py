@@ -41,7 +41,7 @@ def database(env, name):
             f"Host={env['PGHOST']};Port={env['PGPORT']};Username={env['PGUSER']};Database={name}"}
 
 
-def migrate(env, target="InitialDemo"):
+def migrate(env, target="Initialize"):
     run(env, "dotnet", "ef", "database", "update", target, "--configuration", "Release", "--no-build")
 
 
