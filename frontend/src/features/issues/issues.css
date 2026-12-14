@@ -1,41 +1,33 @@
-.issue-panel {
-  text-align: left;
-  display: grid;
-  gap: 12px;
+.issue-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.issue-panel .doc-meta-grid, .issue-panel .panel-heading, .server-tools { margin: 0; }
+.issue-panel .doc-edit-table input:not([type="number"]) { width: 100%; }
+.issue-panel input[aria-invalid="true"] { border-color: var(--accent); }
+.issue-panel .doc-check { margin: 0; align-items: center; min-height: 44px; }
+.issue-panel .error-banner { overflow-wrap: anywhere; }
+.issue-actions, .issue-lookup { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.issue-actions { justify-content: flex-end; }
+.issue-lookup { align-items: flex-end; }
+.issue-lookup .field { flex: 1 1 220px; }
+.issue-panel.connection { max-width: 660px; gap: 18px; }
+.issue-panel.connection > h2 { margin: 0; }
+.issue-panel.connection > img { margin: 3px 0; }
+@media (max-width:620px) {
+  .issue-panel .doc-edit-table tbody td:last-child { justify-items: stretch; }
+  .issue-lookup .btn { flex: auto; }
 }
-
-.issue-panel table {
-  border-collapse: collapse;
-  width: 100%;
-}
-
-.issue-panel th,
-.issue-panel td {
-  border-bottom: 1px solid var(--border);
-  padding: 6px 8px;
-}
-
-.issue-panel input[type='number'] {
-  width: 5em;
-}
-
-.issue-panel dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 4px 16px;
-  margin: 0;
-}
-
-.issue-panel dt {
-  color: var(--text-h);
-}
-
-.issue-error {
-  color: #c62828;
-}
-
-.issue-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+.issue-lines { min-width: 460px; }
+.print-issue { display: none; }
+@media print {
+  body:has(.print-issue) #root { display: none; }
+  body:has(.print-issue), html:has(.print-issue) { background: white; }
+  .print-issue { display: block; font: 12pt/1.5 "Times New Roman", serif; color: black; padding: 8mm; overflow-wrap: anywhere; }
+  .print-issue header, .print-issue footer { display: flex; justify-content: space-between; }
+  .print-issue h1 { text-align: center; font-size: 16pt; margin-top: 12pt; }
+  .print-issue .print-status { text-align: center; margin-bottom: 18pt; }
+  .print-issue h2 { font-size: 12pt; font-weight: bold; margin: 12pt 0 6pt; }
+  .print-issue p { margin: 5pt 0; }
+  .print-issue table { width: 100%; border-collapse: collapse; text-align: center; }
+  .print-issue :is(td, th) { border: 1px solid #999; padding: 6pt 3pt; }
+  .print-issue section, .print-issue tr { break-inside: avoid; }
+  .print-issue footer { justify-content: space-around; margin: 30pt 0 65pt; text-align: center; }
 }
