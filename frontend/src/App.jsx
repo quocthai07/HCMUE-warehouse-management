@@ -8,11 +8,13 @@ import {
 import Icon from './Icon.jsx'
 import Dashboard from './Dashboard.jsx'
 import ServerIssues from './features/issues/ServerIssues.jsx'
+import ServerRequests from './features/requests/ServerRequests.jsx'
 import Modal from './Modal.jsx'
 
 const allRoles = ['requester', 'keeper', 'manager']
 const pages = {
   server: { label: 'Xuất kho', roles: allRoles, description: 'Tra cứu và xử lý phiếu xuất BM03 trên máy chủ.' },
+  'server-requests': { label: 'Đề xuất cấp quà (BM02)', roles: allRoles, description: 'Lập, tra cứu và xét duyệt đề xuất cấp quà BM02 trên máy chủ.' },
   dashboard: { label: 'Tổng quan', icon: 'dashboard', roles: allRoles, group: 'Kho hàng', description: 'Theo dõi tình hình tồn kho và các chứng từ gần đây.' },
   inventory: { label: 'Danh mục & tồn kho', icon: 'box', roles: allRoles, group: 'Kho hàng', description: 'Tra cứu mã SKU, tồn thực tế, lượng giữ chỗ và tồn khả dụng của từng mặt hàng.' },
   requests: { label: 'Đề xuất cấp quà', icon: 'request', roles: allRoles, group: 'Kho hàng', description: 'Theo dõi đề xuất cấp quà từ lúc gửi xét duyệt đến khi hoàn tất.' },
@@ -65,7 +67,7 @@ function App() {
   const actor = activeUsers.find(user => user.id === actorId) || activeUsers.find(user => user.role === 'manager') || activeUsers[0]
   const page = actor && pages[route.page].roles.includes(actor.role) ? route.page : 'dashboard'
   const info = pages[page]
-  const server = page === 'server'
+  const server = page === 'server' || page === 'server-requests'
 
   useEffect(() => {
     function shortcuts(event) {
@@ -172,7 +174,8 @@ function App() {
         <main id="main-content" className="workspace-content" tabIndex={-1}>
           {page !== 'dashboard' && <div className="page-header"><h1>{info.label}</h1><p>{info.description}</p></div>}
           {!server && storageError && <p role="alert" className="error-banner">Trình duyệt không lưu được dữ liệu. Các thay đổi chỉ có hiệu lực trong phiên hiện tại.</p>}
-          {server ? <ServerIssues mode={route.mode} navigate={navigate}/>
+          {page === 'server' ? <ServerIssues mode={route.mode} navigate={navigate}/>
+            : page === 'server-requests' ? <ServerRequests mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('server', String(issueId))} onCreateIssue={() => navigate('server', 'new')}/>
             : page === 'dashboard' ? <Dashboard state={state} actor={actor} navigate={navigate} openSearch={setDialog}/>
             : documentRoutes.has(page) ? <DocumentPages key={page + '/' + (route.mode || '') + '/' + actor.id} {...pageProps}/>
             : <ManagementPages key={page + '/' + (route.mode || '') + '/' + actor.id} {...pageProps}/>}
@@ -186,7 +189,7 @@ function App() {
 }
 
 function Sidebar({ actor, current, pending, expanded, onClose }) {
-  const server = current === 'server'
+  const server = current === 'server' || current === 'server-requests'
   useEffect(() => {
     if (expanded) document.querySelector('.brand .mobile-menu')?.focus()
   }, [expanded])
@@ -201,7 +204,8 @@ function Sidebar({ actor, current, pending, expanded, onClose }) {
       <nav aria-label="Điều hướng kho">
         {server ? <div className="nav-group">
           <span className="nav-group-title">Máy chủ</span>
-          <a className="nav-link nav-active" aria-current="page" href="#server" onClick={onClose}><Icon name="outbound"/>Xuất kho</a>
+          <a className={'nav-link' + (current === 'server-requests' ? ' nav-active' : '')} aria-current={current === 'server-requests' ? 'page' : undefined} href="#server-requests" onClick={onClose}><Icon name="request"/>Đề xuất cấp quà</a>
+          <a className={'nav-link' + (current === 'server' ? ' nav-active' : '')} aria-current={current === 'server' ? 'page' : undefined} href="#server" onClick={onClose}><Icon name="outbound"/>Xuất kho</a>
         </div> : ['Kho hàng', 'Nghiệp vụ', 'Quản lý'].map(group => {
           const links = Object.entries(pages).filter(([, item]) => item.group === group && item.roles.includes(actor.role))
           if (!links.length) return null
@@ -214,9 +218,14 @@ function Sidebar({ actor, current, pending, expanded, onClose }) {
         })}
       </nav>
       <div className="campus"/>
-      <div className="sidebar-foot"><a className="nav-link" href={server ? '#dashboard' : '#server'} onClick={onClose}>
-        <Icon name={server ? 'dashboard' : 'server'}/>{server ? 'Bản minh họa' : 'Phiếu xuất máy chủ'}
-      </a></div>
+      <div className="sidebar-foot">
+        {server ? <a className="nav-link" href="#dashboard" onClick={onClose}>
+          <Icon name="dashboard"/>Bản minh họa
+        </a> : <>
+          <a className="nav-link" href="#server-requests" onClick={onClose}><Icon name="request"/>Đề xuất máy chủ</a>
+          <a className="nav-link" href="#server" onClick={onClose}><Icon name="server"/>Phiếu xuất máy chủ</a>
+        </>}
+      </div>
     </aside>
   </>
 }
