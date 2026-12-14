@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using WarehouseManagement;
 using WarehouseManagement.Common;
 using WarehouseManagement.Data;
 using WarehouseManagement.Modules.Auth;

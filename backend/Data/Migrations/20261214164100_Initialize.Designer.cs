@@ -12,8 +12,8 @@ using WarehouseManagement.Data;
 namespace WarehouseManagement.Data.Migrations
 {
     [DbContext(typeof(WarehouseDbContext))]
-    [Migration("20261214125227_InitialDemo")]
-    partial class InitialDemo
+    [Migration("20261214164100_Initialize")]
+    partial class Initialize
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
