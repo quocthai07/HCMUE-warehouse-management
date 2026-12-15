@@ -1,25 +1,14 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
+using WarehouseManagement.Common;
 using WarehouseManagement.Data;
 using WarehouseManagement.Modules.Inventory;
 using WarehouseManagement.Modules.StockIssues;
 
 namespace WarehouseManagement.Modules.StockRequests;
 
-/// <summary>Lỗi nghiệp vụ của BM02, endpoint chuyển thành Problem Details.</summary>
-public class StockRequestException(int status, string title, string? code = null, object? items = null) : Exception(title)
+public class StockRequestService(WarehouseDbContext db, StockService stock)
 {
-    public int Status { get; } = status;
-    public string? Code { get; } = code;
-    public object? Items { get; } = items;
-}
-
-public class StockRequestService(WarehouseDbContext db)
-{
-    // shortcut: mã lỗi để cục bộ, chuyển sang Common/ErrorCodes khi Sơn đưa lên.
-    const string InvalidState = "INVALID_STATE";
-    const string InsufficientStock = "INSUFFICIENT_STOCK";
-
     /// <summary>Danh sách BM02 theo phạm vi vai trò.</summary>
     public async Task<List<StockRequestDto>> ListAsync(long actorId, string role, CancellationToken ct)
     {
@@ -72,28 +61,23 @@ public class StockRequestService(WarehouseDbContext db)
         var skus = requestedLines.Keys.OrderBy(s => s, StringComparer.Ordinal).ToArray();
 
         // Mục 3.1: mở transaction ReadCommitted và khóa items theo SKU tăng dần trước khi đọc tồn khả dụng.
-        // shortcut: tự khóa SKU tại đây, đổi sang StockService.LockItemsAsync khi Sơn đưa lên.
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM items WHERE sku = ANY({skus}) ORDER BY sku FOR UPDATE", ct);
-
-        var items = await db.Set<Item>().AsNoTracking()
-            .Where(i => skus.Contains(i.Sku))
-            .ToDictionaryAsync(i => i.Sku, ct);
+        var items = await stock.LockItemsAsync(skus, ct);
 
         var unknownSkus = skus.Where(sku => !items.ContainsKey(sku)).ToList();
         if (unknownSkus.Count > 0)
             throw BadRequest($"Mã hàng không tồn tại: {string.Join(", ", unknownSkus)}.");
 
-        // Kiểm tra tồn khả dụng cho toàn bộ dòng trước khi tạo phiếu.
+        // Kiểm tra tồn khả dụng cho toàn bộ dòng trước khi tạo phiếu (chưa giữ chỗ).
         var shortages = requestedLines
             .OrderBy(kv => kv.Key, StringComparer.Ordinal)
             .Select(kv => (sku: kv.Key, requested: kv.Value, available: items[kv.Key].Available()))
             .Where(x => x.requested > x.available)
-            .Select(x => new RequestLineProblem(x.sku, x.requested, x.available))
+            .Select(x => new StockShortage(x.sku, x.requested, x.available))
             .ToList();
 
         if (shortages.Count > 0)
-            throw Conflict(InsufficientStock, "Không đủ tồn khả dụng để lập đề xuất.", shortages);
+            throw Conflict(ErrorCodes.InsufficientStock, "Không đủ tồn khả dụng để lập đề xuất.", shortages);
 
         var request = new StockRequest
         {
@@ -141,34 +125,14 @@ public class StockRequestService(WarehouseDbContext db)
             throw Forbidden("Không được tự duyệt phiếu mình lập.");
 
         if (request.Status != StockRequestStatus.Pending)
-            throw Conflict(InvalidState, "Đề xuất không ở trạng thái chờ duyệt.");
+            throw Conflict(ErrorCodes.InvalidState, "Đề xuất không ở trạng thái chờ duyệt.");
 
-        // 2. Khóa các SKU theo thứ tự tăng dần để tránh deadlock và chống duyệt cạnh tranh tồn.
-        // shortcut: tự khóa SKU tại đây, đổi sang StockService.LockItemsAsync khi Sơn đưa lên.
-        var skus = request.Lines.Select(l => l.Sku).OrderBy(s => s, StringComparer.Ordinal).ToArray();
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM items WHERE sku = ANY({skus}) ORDER BY sku FOR UPDATE", ct);
-
-        // Đọc lại Item SAU KHI đã khóa để luôn lấy số OnHand/Reserved mới nhất đã commit.
-        var items = await db.Set<Item>()
-            .Where(i => skus.Contains(i.Sku))
-            .ToDictionaryAsync(i => i.Sku, ct);
-
-        // 3. Kiểm tra lại tồn khả dụng hiện tại của TOÀN BỘ dòng (không giữ hàng một phần).
-        var shortages = request.Lines
+        // 2. Gọi StockService.ReserveAsync trước khi đổi trạng thái sang APPROVED:
+        // khóa SKU tăng dần, kiểm tra toàn phiếu, đối chiếu tổng giữ chỗ và tăng Reserved nguyên tử.
+        var quantities = request.Lines
             .OrderBy(l => l.Sku, StringComparer.Ordinal)
-            .Select(l => (l.Sku, Requested: l.Quantity, Available: items.TryGetValue(l.Sku, out var item) ? item.Available() : 0))
-            .Where(x => x.Requested > x.Available)
-            .Select(x => new RequestLineProblem(x.Sku, x.Requested, x.Available))
-            .ToList();
-
-        if (shortages.Count > 0)
-            throw Conflict(InsufficientStock, "Không đủ tồn khả dụng.", shortages);
-
-        // 4. Đủ toàn phiếu mới cập nhật Reserved và trạng thái trong cùng 1 transaction.
-        foreach (var line in request.Lines)
-        {
-            items[line.Sku].Reserved += line.Quantity;
-        }
+            .ToDictionary(l => l.Sku, l => l.Quantity);
+        await stock.ReserveAsync(quantities, ct);
 
         request.Approve(actorId, Now());
         await db.SaveChangesAsync(ct);
@@ -197,7 +161,7 @@ public class StockRequestService(WarehouseDbContext db)
             throw Forbidden("Không được tự xử lý phiếu mình lập.");
 
         if (request.Status != StockRequestStatus.Pending)
-            throw Conflict(InvalidState, "Đề xuất không ở trạng thái chờ duyệt.");
+            throw Conflict(ErrorCodes.InvalidState, "Đề xuất không ở trạng thái chờ duyệt.");
 
         request.Reject(actorId, reason, Now());
         await db.SaveChangesAsync(ct);
@@ -295,8 +259,8 @@ public class StockRequestService(WarehouseDbContext db)
         return now.AddTicks(-(now.Ticks % 10));
     }
 
-    static StockRequestException BadRequest(string title, object? items = null) => new(400, title, null, items);
-    static StockRequestException Forbidden(string title) => new(403, title);
-    static StockRequestException NotFound(string title) => new(404, title);
-    static StockRequestException Conflict(string code, string title, object? items = null) => new(409, title, code, items);
+    static ApiException BadRequest(string title, object? items = null) => new(400, title, null, items);
+    static ApiException Forbidden(string title) => new(403, title);
+    static ApiException NotFound(string title) => new(404, title);
+    static ApiException Conflict(string code, string title, object? items = null) => new(409, title, code, items);
 }
