@@ -1,0 +1,80 @@
+name: hcmue-warehouse
+
+x-backend-env: &backend-env
+  ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+  ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-hcmue_warehouse};Username=${POSTGRES_USER:-warehouse};Password=${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong .env}
+  Jwt__Issuer: ${JWT_ISSUER:-hcmue-warehouse}
+  Jwt__Audience: ${JWT_AUDIENCE:-hcmue-web}
+  Jwt__SigningKeyBase64: ${JWT_SIGNING_KEY_BASE64:?Thiếu JWT_SIGNING_KEY_BASE64 trong .env}
+
+services:
+  postgres:
+    build: ./database
+    image: hcmue-warehouse/postgres:local
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hcmue_warehouse}
+      POSTGRES_USER: ${POSTGRES_USER:-warehouse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks:
+      - warehouse-net
+    restart: unless-stopped
+
+  # Chạy một lần: migration và seed `clean`, chỉ khi ASPNETCORE_ENVIRONMENT=Development.
+  migrate:
+    build: ./backend
+    image: hcmue-warehouse/backend:local
+    environment:
+      <<: *backend-env
+      Demo__Password: ${DEMO_PASSWORD:?Thiếu DEMO_PASSWORD trong .env}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ "$$ASPNETCORE_ENVIRONMENT" != "Development" ]; then
+          echo "ASPNETCORE_ENVIRONMENT=$$ASPNETCORE_ENVIRONMENT: bỏ qua migration và seed."
+          exit 0
+        fi
+        set -e
+        ./efbundle --connection "$$ConnectionStrings__DefaultConnection"
+        dotnet WarehouseManagement.dll --seed clean
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - warehouse-net
+    restart: "no"
+
+  backend:
+    build: ./backend
+    image: hcmue-warehouse/backend:local
+    environment: *backend-env
+    expose:
+      - "8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - warehouse-net
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    image: hcmue-warehouse/frontend:local
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_started
+    networks:
+      - warehouse-net
+    restart: unless-stopped
+
+networks:
+  warehouse-net:
+    driver: bridge
+
+volumes:
+  pgdata:
