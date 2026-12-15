@@ -1,0 +1,59 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using WarehouseManagement.Modules.Auth;
+using WarehouseManagement.Modules.Inventory;
+
+namespace WarehouseManagement.Modules.StockReceipts;
+
+public class StockReceiptConfiguration : IEntityTypeConfiguration<StockReceipt>
+{
+    public void Configure(EntityTypeBuilder<StockReceipt> builder)
+    {
+        builder.ToTable("stock_receipts", t =>
+        {
+            t.HasCheckConstraint("ck_stock_receipts_status", "status IN ('PENDING', 'APPROVED', 'REJECTED')");
+            t.HasCheckConstraint("ck_stock_receipts_reviewer", "reviewed_by_id <> created_by_id");
+            t.HasCheckConstraint("ck_stock_receipts_rejection_reason",
+                "status <> 'REJECTED' OR coalesce(rejection_reason, '') ~ '[^[:space:]]'");
+        });
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+        builder.Property(x => x.SupplierName).HasColumnName("supplier_name").HasMaxLength(120);
+        builder.Property(x => x.DeliveryNote).HasColumnName("delivery_note").HasMaxLength(60);
+        builder.Property(x => x.IsolationArea).HasColumnName("isolation_area").HasMaxLength(120);
+        builder.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(500);
+        builder.Property(x => x.Status).HasColumnName("status").HasMaxLength(12)
+            .HasDefaultValue(StockReceiptStatus.Pending);
+        builder.Property(x => x.CreatedById).HasColumnName("created_by_id");
+        builder.Property(x => x.CreatedAt).HasColumnName("created_at");
+        builder.Property(x => x.ReviewedById).HasColumnName("reviewed_by_id");
+        builder.Property(x => x.ReviewedAt).HasColumnName("reviewed_at");
+        builder.Property(x => x.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(250);
+
+        builder.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedById).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<User>().WithMany().HasForeignKey(x => x.ReviewedById).OnDelete(DeleteBehavior.Restrict);
+        builder.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.ReceiptId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class StockReceiptLineConfiguration : IEntityTypeConfiguration<StockReceiptLine>
+{
+    public void Configure(EntityTypeBuilder<StockReceiptLine> builder)
+    {
+        // RBTV6: thực nhận = đạt chuẩn + lỗi, 0 ≤ thực nhận ≤ số chứng từ.
+        builder.ToTable("stock_receipt_lines", t => t.HasCheckConstraint("ck_stock_receipt_lines_quantity",
+            "document_quantity > 0 AND accepted_quantity >= 0 AND damaged_quantity >= 0 " +
+            "AND received_quantity = accepted_quantity + damaged_quantity AND received_quantity <= document_quantity"));
+
+        builder.HasKey(x => new { x.ReceiptId, x.Sku });
+        builder.Property(x => x.ReceiptId).HasColumnName("receipt_id");
+        builder.Property(x => x.Sku).HasColumnName("sku").HasMaxLength(32);
+        builder.Property(x => x.DocumentQuantity).HasColumnName("document_quantity");
+        builder.Property(x => x.ReceivedQuantity).HasColumnName("received_quantity");
+        builder.Property(x => x.AcceptedQuantity).HasColumnName("accepted_quantity");
+        builder.Property(x => x.DamagedQuantity).HasColumnName("damaged_quantity");
+
+        builder.HasOne<Item>().WithMany().HasForeignKey(x => x.Sku).OnDelete(DeleteBehavior.Restrict);
+    }
+}

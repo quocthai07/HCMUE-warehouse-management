@@ -26,6 +26,7 @@ public class ItemConfiguration : IEntityTypeConfiguration<Item>
         builder.Property(x => x.Reserved).HasColumnName("reserved").HasDefaultValue(0);
         builder.Property(x => x.Damaged).HasColumnName("damaged").HasDefaultValue(0);
         builder.Property(x => x.MinimumStock).HasColumnName("minimum_stock").HasDefaultValue(0);
+        builder.Property(x => x.IsActive).HasColumnName("is_active");
 
         builder.HasOne(x => x.Category).WithMany()
             .HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
