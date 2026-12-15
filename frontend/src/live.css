@@ -1,0 +1,21 @@
+/* Khối bổ sung cho các trang đọc dữ liệu máy chủ, cùng hệ màu HCMUE-Material. */
+.live-caption { font-size: .8125rem; margin: 4px 0 16px; }
+.live-danger { color: #bd314a; }
+.status-bars { display: grid; gap: 10px; align-content: start; flex: auto; }
+.status-bar { display: grid; grid-template-columns: 118px minmax(0, 1fr) 48px; align-items: center; gap: 14px; background: none; border: 0; border-radius: 12px; padding: 10px 8px; color: var(--text); text-align: left; }
+.status-bar:hover { background: #f4f8fc; }
+.status-bar .badge { justify-self: start; }
+.status-bar b { text-align: right; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.status-track { height: 12px; border-radius: 12px; background: #eef3f8; overflow: hidden; }
+.status-track i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .3s; }
+.status-track i.pending { background: #e7a73a; }
+.status-track i.approved { background: var(--primary); }
+.status-track i.completed { background: #10b79b; }
+.status-track i.rejected { background: #d55665; }
+.mg-low-banner { display: flex; gap: 10px; align-items: flex-start; margin: 20px 0; padding: 13px 16px; border-radius: 14px; background: #fff3d8; color: #7c4c05; border: 1px solid #f1d6a0; font-size: .875rem; line-height: 1.55; }
+.mg-low-banner svg { flex: none; margin-top: 1px; }
+.doc-icon.request { color: var(--primary); background: #e5f0fb; }
+.live-row-action { min-height: 38px !important; padding: 6px 14px !important; font-size: .8125rem !important; justify-self: start; }
+.live-attention { background: #fffaf0; }
+.popular .rank { flex: none; }
+.metric-card.metric-neutral small { color: var(--muted); }
