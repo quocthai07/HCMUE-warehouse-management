@@ -16,7 +16,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-warehouse}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong .env}
     ports:
-      - 5432:5432
+      - "127.0.0.1:${DB_PORT:-54320}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
     networks:
