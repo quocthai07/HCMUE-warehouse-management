@@ -67,6 +67,9 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
         var unknownSkus = skus.Where(sku => !items.ContainsKey(sku)).ToList();
         if (unknownSkus.Count > 0)
             throw BadRequest($"Mã hàng không tồn tại: {string.Join(", ", unknownSkus)}.");
+        var inactiveSkus = skus.Where(sku => !items[sku].IsActive).ToList();
+        if (inactiveSkus.Count > 0)
+            throw BadRequest($"Mặt hàng đã ngưng áp dụng: {string.Join(", ", inactiveSkus)}.");
 
         // Kiểm tra tồn khả dụng cho toàn bộ dòng trước khi tạo phiếu (chưa giữ chỗ).
         var shortages = requestedLines

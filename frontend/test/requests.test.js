@@ -75,7 +75,10 @@ test('Năm API BM02 và tồn kho gửi đúng đường dẫn, Bearer, JSON và
       return Response.json([sampleRequest])
     }
     if (url === '/api/inventory') {
-      return Response.json([{ sku: 'LY-SU', name: 'Ly sứ HCMUE', unit: 'Cái', available: 10 }])
+      return Response.json([
+        { sku: 'LY-SU', name: 'Ly sứ HCMUE', unit: 'Cái', available: 10, isActive: true },
+        { sku: 'CU', name: 'Mặt hàng cũ', unit: 'Cái', available: 3, isActive: false },
+      ])
     }
     return Response.json(sampleRequest)
   })
@@ -93,7 +96,7 @@ test('Năm API BM02 và tồn kho gửi đúng đường dẫn, Bearer, JSON và
   await createRequest(createBody)
   await approveRequest(2)
   await rejectRequest('DX-0002', 'Chưa có căn cứ phê duyệt đề xuất.')
-  await listInventory()
+  assert.deepEqual((await listInventory()).map(item => item.sku), ['LY-SU'])
 
   assert.deepEqual(calls, [
     ['/api/requests', 'GET', null],

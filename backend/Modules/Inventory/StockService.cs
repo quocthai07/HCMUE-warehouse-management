@@ -7,10 +7,13 @@ namespace WarehouseManagement.Modules.Inventory;
 
 public sealed class StockService(WarehouseDbContext db)
 {
-    public Task<List<StockDto>> ReadStockAsync(CancellationToken ct) =>
-        db.Set<Item>().OrderBy(i => i.Sku)
+    public Task<List<StockDto>> ReadStockAsync(CancellationToken ct) => ReadStockAsync(db.Set<Item>(), ct);
+
+    public Task<List<StockDto>> ReadStockAsync(IQueryable<Item> items, CancellationToken ct) =>
+        items.OrderBy(i => i.Sku)
             .Select(i => new StockDto(i.Sku, i.Name, i.Category.Name, i.Unit, i.OnHand, i.Reserved,
-                i.OnHand - i.Reserved, i.MinimumStock, i.OnHand <= i.MinimumStock))
+                i.OnHand - i.Reserved, i.MinimumStock, i.OnHand <= i.MinimumStock,
+                i.CategoryId, i.Specification, i.Damaged, i.IsActive))
             .ToListAsync(ct);
 
     // Caller holds the document locks; snapshots include any commit we waited for.

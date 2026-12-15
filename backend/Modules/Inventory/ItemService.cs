@@ -1,0 +1,105 @@
+using System.Data;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using WarehouseManagement.Common;
+using WarehouseManagement.Data;
+using WarehouseManagement.Modules.StockIssues;
+using WarehouseManagement.Modules.StockReceipts;
+using WarehouseManagement.Modules.StockRequests;
+
+namespace WarehouseManagement.Modules.Inventory;
+
+/// <summary>UC02 · BM01: quản lý danh mục mặt hàng. Tồn chỉ đổi qua chứng từ, không sửa trực tiếp ở đây.</summary>
+public sealed partial class ItemService(WarehouseDbContext db, StockService stock)
+{
+    public Task<List<CategoryDto>> ListCategoriesAsync(CancellationToken ct) =>
+        db.Set<Category>().OrderBy(c => c.Name).Select(c => new CategoryDto(c.Id, c.Name)).ToListAsync(ct);
+
+    public async Task<StockDto> CreateAsync(CreateItemRequest body, CancellationToken ct)
+    {
+        var sku = body.Sku?.Trim().ToUpperInvariant() ?? "";
+        if (!SkuPattern().IsMatch(sku))
+            throw BadRequest("Mã SKU gồm 1–32 ký tự chữ in hoa, số hoặc dấu gạch ngang, bắt đầu bằng chữ hoặc số.");
+        var item = new Item { Sku = sku };
+        await ApplyAsync(item, body.Name, body.CategoryId, body.Unit, body.Specification, body.MinimumStock, ct);
+        if (await db.Set<Item>().AnyAsync(i => i.Sku == sku, ct))
+            throw SkuExists(sku);
+
+        db.Add(item);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            throw SkuExists(sku);
+        }
+        return await ReadAsync(sku, ct);
+    }
+
+    public async Task<StockDto> UpdateAsync(string sku, UpdateItemRequest body, CancellationToken ct)
+    {
+        var item = await db.Set<Item>().FirstOrDefaultAsync(i => i.Sku == sku, ct) ?? throw NotFound();
+        await ApplyAsync(item, body.Name, body.CategoryId, body.Unit, body.Specification, body.MinimumStock, ct);
+        // Chỉ ghi các cột danh mục; tồn và giữ chỗ do chứng từ cập nhật nguyên tử.
+        await db.SaveChangesAsync(ct);
+        return await ReadAsync(sku, ct);
+    }
+
+    /// <summary>Xóa hẳn nếu chưa từng có chứng từ và không còn hàng; ngược lại chuyển ngưng áp dụng. Trả null khi đã xóa.</summary>
+    public async Task<StockDto?> DeleteAsync(string sku, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        // Khóa dòng items: lập BM02/BM04 cũng khóa SKU trước khi ghi dòng nên không chen vào giữa lúc kiểm tra.
+        var item = (await stock.LockItemsAsync([sku], ct)).GetValueOrDefault(sku) ?? throw NotFound();
+        var used = await db.Set<StockRequestLine>().AnyAsync(l => l.Sku == sku, ct)
+            || await db.Set<StockIssueLine>().AnyAsync(l => l.Sku == sku, ct)
+            || await db.Set<StockReceiptLine>().AnyAsync(l => l.Sku == sku, ct);
+
+        if (!used && item is { OnHand: 0, Reserved: 0, Damaged: 0 })
+        {
+            await db.Set<Item>().Where(i => i.Sku == sku).ExecuteDeleteAsync(ct);
+            await tx.CommitAsync(ct);
+            return null;
+        }
+        await db.Set<Item>().Where(i => i.Sku == sku).ExecuteUpdateAsync(u => u.SetProperty(i => i.IsActive, false), ct);
+        await tx.CommitAsync(ct);
+        return await ReadAsync(sku, ct);
+    }
+
+    public async Task<StockDto> ReactivateAsync(string sku, CancellationToken ct)
+    {
+        if (await db.Set<Item>().Where(i => i.Sku == sku).ExecuteUpdateAsync(u => u.SetProperty(i => i.IsActive, true), ct) == 0)
+            throw NotFound();
+        return await ReadAsync(sku, ct);
+    }
+
+    async Task ApplyAsync(Item item, string? name, long categoryId, string? unit, string? specification, int minimumStock, CancellationToken ct)
+    {
+        name = name?.Trim() ?? "";
+        unit = unit?.Trim() ?? "";
+        specification = string.IsNullOrWhiteSpace(specification) ? null : specification.Trim();
+        if (name.Length is 0 or > 120) throw BadRequest("Tên mặt hàng không được trống và tối đa 120 ký tự.");
+        if (unit.Length is 0 or > 20) throw BadRequest("Đơn vị tính không được trống và tối đa 20 ký tự.");
+        if (specification?.Length > 250) throw BadRequest("Quy cách tối đa 250 ký tự.");
+        if (minimumStock < 0) throw BadRequest("Ngưỡng cảnh báo không được âm.");
+        if (!await db.Set<Category>().AnyAsync(c => c.Id == categoryId, ct)) throw BadRequest("Nhóm mặt hàng không tồn tại.");
+
+        item.Name = name;
+        item.Unit = unit;
+        item.Specification = specification;
+        item.MinimumStock = minimumStock;
+        item.CategoryId = categoryId;
+    }
+
+    async Task<StockDto> ReadAsync(string sku, CancellationToken ct) =>
+        (await stock.ReadStockAsync(db.Set<Item>().AsNoTracking().Where(i => i.Sku == sku), ct)).Single();
+
+    [GeneratedRegex("^[A-Z0-9][A-Z0-9-]{0,31}$")]
+    private static partial Regex SkuPattern();
+
+    static ApiException BadRequest(string title) => new(400, title);
+    static ApiException NotFound() => new(404, "Không tìm thấy mặt hàng.");
+    static ApiException SkuExists(string sku) => new(409, $"Mã SKU {sku} đã tồn tại.", ErrorCodes.SkuAlreadyExists);
+}

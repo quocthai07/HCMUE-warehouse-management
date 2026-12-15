@@ -6,6 +6,7 @@ using WarehouseManagement.Data;
 using WarehouseManagement.Modules.Auth;
 using WarehouseManagement.Modules.Inventory;
 using WarehouseManagement.Modules.StockIssues;
+using WarehouseManagement.Modules.StockReceipts;
 using WarehouseManagement.Modules.StockRequests;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -46,5 +47,6 @@ api.MapAuthEndpoints();
 api.MapInventoryEndpoints();
 api.MapRequestEndpoints();
 api.MapIssueEndpoints();
+api.MapReceiptEndpoints();
 
 app.Run();
