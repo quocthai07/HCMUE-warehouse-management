@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using WarehouseManagement.Common;
 
 namespace WarehouseManagement.Modules.StockIssues;
 
@@ -10,7 +11,7 @@ public static class IssueEndpoints
         api.MapPost("/requests/{requestId:long}/issues",
                 async (long requestId, CreateStockIssueRequest body, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
                 {
-                    var issue = await service.CreateAsync(requestId, body, ActorId(user), ct);
+                    var issue = await service.CreateAsync(requestId, body, user.ActorId(), ct);
                     return Results.Created($"/api/issues/{issue.Id}", issue);
                 })
             .RequireAuthorization(p => p.RequireRole("CLERK"));
@@ -24,17 +25,14 @@ public static class IssueEndpoints
 
         api.MapPost("/issues/{issueId:long}/approve",
                 async (long issueId, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
-                    Results.Ok(await service.ApproveAsync(issueId, ActorId(user), ct)))
+                    Results.Ok(await service.ApproveAsync(issueId, user.ActorId(), ct)))
             .RequireAuthorization(p => p.RequireRole("MANAGER"));
 
         api.MapPost("/issues/{issueId:long}/complete",
                 async (long issueId, CompleteStockIssueRequest body, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
-                    Results.Ok(await service.CompleteAsync(issueId, body, ActorId(user), ct)))
+                    Results.Ok(await service.CompleteAsync(issueId, body, user.ActorId(), ct)))
             .RequireAuthorization(p => p.RequireRole("CLERK"));
 
         return api;
     }
-
-    // Người thao tác lấy từ claim sub của JWT đã kiểm tra, không nhận từ body.
-    static long ActorId(ClaimsPrincipal user) => long.Parse(user.FindFirstValue("sub")!);
 }

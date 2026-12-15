@@ -70,10 +70,11 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
     {
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var issue = await LockIssueAsync(issueId, ct);
-        if (issue.Status != StockIssueStatus.Pending)
-            throw Conflict(ErrorCodes.InvalidState, "Phiếu xuất không ở trạng thái chờ duyệt.");
+        // Cùng thứ tự với BM02: kiểm tra quyền trên phiếu trước, rồi mới đến trạng thái.
         if (issue.CreatedById == actorId)
             throw new ApiException(403, "Không được tự duyệt phiếu mình lập.");
+        if (issue.Status != StockIssueStatus.Pending)
+            throw Conflict(ErrorCodes.InvalidState, "Phiếu xuất không ở trạng thái chờ duyệt.");
 
         await stock.CheckReservedAsync(ApprovedLinesOf(issue), ct);
         issue.Approve(actorId, Now());
