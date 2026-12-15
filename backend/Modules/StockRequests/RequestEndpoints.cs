@@ -1,42 +1,41 @@
 using System.Security.Claims;
+using WarehouseManagement.Common;
 
 namespace WarehouseManagement.Modules.StockRequests;
 
 public static class RequestEndpoints
 {
-    /// <summary>Gọi trên nhóm <c>/api</c> đã yêu cầu xác thực JWT.</summary>
+    /// <summary>Gọi trên nhóm <c>/api</c> đã yêu cầu xác thực JWT và gắn <see cref="ApiErrors.HandleAsync"/>.</summary>
     public static IEndpointRouteBuilder MapRequestEndpoints(this IEndpointRouteBuilder api)
     {
         api.MapGet("/requests",
-                (ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
-                    Run(async () => Results.Ok(await service.ListAsync(ActorId(user), ActorRole(user), ct))))
+                async (ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
+                    Results.Ok(await service.ListAsync(ActorId(user), ActorRole(user), ct)))
             .RequireAuthorization(p => p.RequireRole("REQUESTER", "CLERK", "MANAGER"));
 
         api.MapPost("/requests",
-                (CreateStockRequestRequest body, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
-                    Run(async () =>
-                    {
-                        var created = await service.CreateAsync(body, ActorId(user), ct);
-                        return Results.Created($"/api/requests/{created.Id}", created);
-                    }))
+                async (CreateStockRequestRequest body, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
+                {
+                    var created = await service.CreateAsync(body, ActorId(user), ct);
+                    return Results.Created($"/api/requests/{created.Id}", created);
+                })
             .RequireAuthorization(p => p.RequireRole("REQUESTER"));
 
         api.MapGet("/requests/{requestId:long}",
-                (long requestId, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
-                    Run(async () =>
-                        await service.GetAsync(requestId, ActorId(user), ActorRole(user), ct) is { } request
-                            ? Results.Ok(request)
-                            : Problem(new StockRequestException(404, "Không tìm thấy đề xuất."))))
+                async (long requestId, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
+                    await service.GetAsync(requestId, ActorId(user), ActorRole(user), ct) is { } request
+                        ? Results.Ok(request)
+                        : Results.Problem(statusCode: 404, title: "Không tìm thấy đề xuất."))
             .RequireAuthorization(p => p.RequireRole("REQUESTER", "CLERK", "MANAGER"));
 
         api.MapPost("/requests/{requestId:long}/approve",
-                (long requestId, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
-                    Run(async () => Results.Ok(await service.ApproveAsync(requestId, ActorId(user), ct))))
+                async (long requestId, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
+                    Results.Ok(await service.ApproveAsync(requestId, ActorId(user), ct)))
             .RequireAuthorization(p => p.RequireRole("MANAGER"));
 
         api.MapPost("/requests/{requestId:long}/reject",
-                (long requestId, RejectStockRequestRequest body, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
-                    Run(async () => Results.Ok(await service.RejectAsync(requestId, body, ActorId(user), ct))))
+                async (long requestId, RejectStockRequestRequest body, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
+                    Results.Ok(await service.RejectAsync(requestId, body, ActorId(user), ct)))
             .RequireAuthorization(p => p.RequireRole("MANAGER"));
 
         return api;
@@ -47,35 +46,15 @@ public static class RequestEndpoints
     {
         var raw = user.FindFirstValue("sub");
         if (!long.TryParse(raw, out var id) || id <= 0)
-            throw new StockRequestException(401, "Thông tin xác thực không hợp lệ.");
+            throw new ApiException(401, "Thông tin xác thực không hợp lệ.");
         return id;
     }
 
     static string ActorRole(ClaimsPrincipal user)
     {
-        var role = user.FindFirstValue("role") ?? user.FindFirstValue(ClaimTypes.Role);
+        var role = user.FindFirstValue("role");
         if (string.IsNullOrWhiteSpace(role))
-            throw new StockRequestException(401, "Thông tin vai trò không hợp lệ.");
+            throw new ApiException(401, "Thông tin vai trò không hợp lệ.");
         return role;
-    }
-
-    static async Task<IResult> Run(Func<Task<IResult>> action)
-    {
-        try
-        {
-            return await action();
-        }
-        catch (StockRequestException e)
-        {
-            return Problem(e);
-        }
-    }
-
-    static IResult Problem(StockRequestException e)
-    {
-        var extensions = new Dictionary<string, object?>();
-        if (e.Code is not null) extensions["code"] = e.Code;
-        if (e.Items is not null) extensions["items"] = e.Items;
-        return Results.Problem(statusCode: e.Status, title: e.Message, extensions: extensions);
     }
 }

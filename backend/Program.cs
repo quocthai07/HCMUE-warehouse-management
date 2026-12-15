@@ -1,21 +1,18 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using WarehouseManagement;
 using WarehouseManagement.Common;
 using WarehouseManagement.Data;
 using WarehouseManagement.Modules.Auth;
 using WarehouseManagement.Modules.Inventory;
 using WarehouseManagement.Modules.StockIssues;
+using WarehouseManagement.Modules.StockRequests;
 
 var builder = WebApplication.CreateBuilder(args);
-var connection = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? throw new InvalidOperationException("Thiếu ConnectionStrings__DefaultConnection.");
 
-builder.Services.AddDbContext<WarehouseDbContext>(options => options.UseNpgsql(connection));
+builder.Services.AddWarehouseServices(builder.Configuration);
 builder.Services.AddScoped<DemoSeeder>();
 builder.Services.AddScoped<StockService>();
-builder.Services.AddScoped<StockIssueService>();
 builder.Services.AddScoped<PasswordHasher<User>>();
 builder.Services.AddSingleton<JwtOptions>();
 builder.Services.AddSingleton<TokenService>();
@@ -24,8 +21,6 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
     .Configure<JwtOptions>(TokenService.ConfigureBearer);
 builder.Services.AddAuthorization();
 builder.Services.AddOpenApi();
-
-builder.Services.AddWarehouseServices(builder.Configuration);
 
 var app = builder.Build();
 
@@ -49,6 +44,7 @@ app.UseAuthorization();
 var api = app.MapGroup("/api").RequireAuthorization().AddEndpointFilter(ApiErrors.HandleAsync);
 api.MapAuthEndpoints();
 api.MapInventoryEndpoints();
+api.MapRequestEndpoints();
 api.MapIssueEndpoints();
 
 app.Run();

@@ -61,6 +61,10 @@ export default function StockRequestDetail({
       const latest = await loadRequest(requestId)
       setRequest(latest)
       onUpdated?.(latest)
+      if (latest.status === 'PENDING') {
+        setError(err)
+        return
+      }
       setError(
         Object.assign(
           new Error('Đề xuất đã được xử lý trước đó. Hệ thống đã cập nhật lại trạng thái mới nhất.'),
@@ -70,9 +74,7 @@ export default function StockRequestDetail({
     } catch {
       setRequest(null)
       setError(
-        new Error(
-          'Đề xuất đã được xử lý nhưng không thể tải trạng thái mới. Vui lòng thử lại.'
-        )
+        new Error('Không thể tải trạng thái mới nhất của đề xuất. Vui lòng thử lại.')
       )
     }
   }

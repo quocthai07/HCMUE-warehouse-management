@@ -34,6 +34,3 @@ public record StockRequestDto(
     string? RejectionReason,
     long? IssueId,
     List<StockRequestLineDto> Lines);
-
-/// <summary>Dòng thiếu tồn theo SKU, trả trong trường <c>items</c> của Problem Details.</summary>
-public record RequestLineProblem(string Sku, int Requested, int Available);
