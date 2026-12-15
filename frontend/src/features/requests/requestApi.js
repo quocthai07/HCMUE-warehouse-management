@@ -60,5 +60,6 @@ export const rejectRequest = async (requestId, reason) =>
     isValidRequest
   )
 
-export const listInventory = signal =>
-  request('/inventory', { signal }, data => Array.isArray(data))
+// Mặt hàng ngưng áp dụng không được lập đề xuất mới (máy chủ cũng chặn).
+export const listInventory = async signal =>
+  (await request('/inventory', { signal }, data => Array.isArray(data))).filter(item => item.isActive !== false)

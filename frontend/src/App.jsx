@@ -6,6 +6,7 @@ import LoginPage from './LoginPage.jsx'
 import Modal from './Modal.jsx'
 import Overview from './Overview.jsx'
 import ServerIssues from './features/issues/ServerIssues.jsx'
+import ServerReceipts from './features/receipts/ServerReceipts.jsx'
 import ServerRequests from './features/requests/ServerRequests.jsx'
 import { listRequests } from './features/requests/requestApi.js'
 import { REQUEST_STATUS_LABELS } from './features/requests/requestFormat.js'
@@ -20,6 +21,7 @@ const pages = {
   inventory: { label: 'Tồn kho', icon: 'box', roles: ALL, description: 'Tra cứu tồn thực tế, lượng giữ chỗ và tồn khả dụng của từng mặt hàng.' },
   requests: { label: 'Đề xuất cấp quà', icon: 'request', roles: ALL, description: 'Lập, tra cứu và xét duyệt đề xuất cấp quà.' },
   issues: { label: 'Xuất hàng', icon: 'outbound', roles: STAFF, description: 'Lập, duyệt và bàn giao phiếu xuất kho.' },
+  receipts: { label: 'Nhập kho', icon: 'inbox', roles: STAFF, description: 'Đối chiếu chứng từ giao hàng, cách ly hàng lỗi và duyệt cộng tồn hàng đạt chuẩn.' },
 }
 
 function readRoute() {
@@ -135,6 +137,7 @@ function Workspace({ user, onLogout }) {
           {page === 'dashboard' ? <Overview user={user} navigate={navigate} />
             : page === 'inventory' ? <InventoryPage key={route.mode || ''} role={user.role} initialSearch={route.mode?.startsWith('sku-') ? route.mode.slice(4) : ''} lowOnly={route.mode === 'low'} />
             : page === 'requests' ? <ServerRequests role={user.role} mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('issues', String(issueId))} onCreateIssue={request => navigate('issues', 'from-' + request.id)} />
+            : page === 'receipts' ? <ServerReceipts role={user.role} mode={route.mode} navigate={navigate} />
             : <ServerIssues role={user.role} mode={route.mode} navigate={navigate} />}
           <footer className="workspace-footer"><span>HCMUE · Kho quà lưu niệm</span><span>Kho Trung tâm CS1</span></footer>
         </main>
