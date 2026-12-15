@@ -214,11 +214,11 @@ export default function StockRequestDetail({
                 className="btn btn-primary"
                 onClick={() => onCreateIssue(request)}
               >
-                Lập phiếu xuất (BM03)
+                Lập phiếu xuất
               </button>
             ) : (
               <a className="btn btn-primary" href="#issues/new">
-                Lập phiếu xuất (BM03)
+                Lập phiếu xuất
               </a>
             )
           )}

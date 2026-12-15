@@ -51,7 +51,7 @@ export default function StockRequestList({
     <section className="panel request-panel">
       <div className="panel-heading">
         <div>
-          <h2>Danh sách đề xuất cấp quà (BM02)</h2>
+          <h2>Danh sách đề xuất cấp quà</h2>
           <p className="muted">Hiển thị {filtered.length}/{requests.length} đề xuất trong phạm vi quyền.</p>
         </div>
         <div className="page-actions">
@@ -62,7 +62,7 @@ export default function StockRequestList({
           )}
           {role === 'REQUESTER' && onCreate && (
             <button type="button" className="btn btn-primary" onClick={onCreate}>
-              + Lập đề xuất (BM02)
+              + Lập đề xuất
             </button>
           )}
         </div>

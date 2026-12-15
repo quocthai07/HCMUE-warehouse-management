@@ -164,7 +164,6 @@ export default function CreateStockRequestForm({
       <section className="panel request-panel">
         <div className="panel-heading">
           <h2>Thông tin đề xuất cấp quà</h2>
-          <span className="badge pending">BM02</span>
         </div>
         <div className="form-grid">
           <label className="field">
@@ -377,7 +376,7 @@ export default function CreateStockRequestForm({
             className="btn btn-primary"
             disabled={busy || inventoryLoading || emptyCatalog}
           >
-            {busy ? 'Đang gửi đề xuất…' : inventoryLoading ? 'Đang tải tồn kho…' : 'Gửi đề xuất (BM02)'}
+            {busy ? 'Đang gửi đề xuất…' : inventoryLoading ? 'Đang tải tồn kho…' : 'Gửi đề xuất'}
           </button>
         </div>
       </section>

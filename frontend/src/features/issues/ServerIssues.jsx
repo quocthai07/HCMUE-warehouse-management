@@ -52,7 +52,7 @@ export default function ServerIssues({ role, mode, navigate }) {
       : <>
         <section className="panel issue-panel server-lookup">
           <form className="issue-lookup" onSubmit={lookUp}>
-            <label className="field">Mã phiếu xuất (BM03)
+            <label className="field">Mã phiếu xuất
               <input required placeholder="PX-0001" value={code} onChange={e => setCode(e.target.value)} />
             </label>
             <button className="btn btn-primary">Tra cứu</button>
@@ -136,7 +136,7 @@ function IssueBoard({ role, navigate }) {
     </section>
 
     <section className="panel recent-panel">
-      <div className="panel-heading"><h2>Phiếu xuất kho (BM03)</h2></div>
+      <div className="panel-heading"><h2>Phiếu xuất kho</h2></div>
       {rows && (issued.length ? <>
         <div className="recent-row recent-header"><span>Mã phiếu</span><span>Đề xuất gốc · Mục đích</span><span>Người nhận</span><span>Số dòng</span><span>Trạng thái</span></div>
         {issued.map(({ request, issue }) => <button className={'recent-row' + (needsAction({ issue }) ? ' live-attention' : '')} key={request.id} onClick={() => navigate('issues', String(request.issueId))}>

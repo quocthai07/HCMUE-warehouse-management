@@ -49,14 +49,14 @@ export default function CreateStockIssueForm({ request, submit = createIssue, on
   return <form className="document-page" onSubmit={handleSubmit}>
     <section className="panel issue-panel">
       <div className="panel-heading">
-        <h2>Thông tin phiếu xuất</h2><span className="badge pending">BM03</span>
+        <h2>Thông tin phiếu xuất</h2>
       </div>
       {request ? <dl className="doc-meta-grid">
         <div><dt>Đề xuất gốc</dt><dd>{request.code}</dd></div>
         <div><dt>Đơn vị nhận</dt><dd>{request.department}</dd></div>
         <div><dt>Người nhận</dt><dd>{request.receiver}</dd></div>
         <div className="doc-wide"><dt>Mục đích</dt><dd>{request.purpose}</dd></div>
-      </dl> : <label className="field">Mã đề xuất đã duyệt (BM02)
+      </dl> : <label className="field">Mã đề xuất đã duyệt
         <input required value={code} placeholder="DX-0001" disabled={busy}
           onChange={e => { setCode(e.target.value); setConfirmed(false); setError(null) }}/>
         <small>Nhập từng SKU và số đã soạn theo phiếu gốc. Máy chủ sẽ kiểm tra toàn bộ phiếu khi bạn gửi.</small>
