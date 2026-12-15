@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1640" height="900" viewBox="0 0 1640 900" font-family="Segoe UI, Arial, sans-serif">
+<defs><marker id="open" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto"><path d="M1,1 L11,6 L1,11" fill="none" stroke="#333" stroke-width="1.4"/></marker></defs>
+<rect width="1640" height="900" fill="#fff"/>
+<rect x="300" y="60" width="1040" height="760" rx="8" fill="#fcfcfd" stroke="#333" stroke-width="1.6"/>
+<text x="320" y="88" font-size="17" font-weight="700" fill="#222">Hệ thống quản lý kho quà lưu niệm HCMUE</text>
+<text x="320" y="110" font-size="14" fill="#5f6368">Phân rã: Quản lý nhập kho</text>
+<line x1="160" y1="410" x2="424.7" y2="228.0" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="410" x2="749.4" y2="704.7" stroke="#333" stroke-width="1.4"/>
+<line x1="1480" y1="410" x2="1249.0" y2="330.6" stroke="#333" stroke-width="1.4"/>
+<line x1="1480" y1="410" x2="1258.1" y2="472.4" stroke="#333" stroke-width="1.4"/>
+<line x1="1480" y1="410" x2="890.6" y2="704.7" stroke="#333" stroke-width="1.4"/>
+<line x1="814.0" y1="110.0" x2="584.4" y2="165.0" stroke="#80868b" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="1169.2" y1="178.0" x2="1163.2" y2="258.0" stroke="#80868b" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="431.8" y1="476.0" x2="453.9" y2="441.1" stroke="#80868b" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="972.9" y1="558.0" x2="1066.2" y2="529.1" stroke="#80868b" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="610.0" y1="190.0" x2="740.0" y2="190.0" stroke="#333" stroke-width="1.3" stroke-dasharray="7 5" marker-end="url(#open)"/>
+<rect x="641.0" y="179.0" width="68" height="20" fill="#fcfcfd"/><text x="675.0" y="194.0" font-size="13" font-style="italic" text-anchor="middle" fill="#333">«include»</text>
+<line x1="480.0" y1="358.0" x2="480.0" y2="232.0" stroke="#333" stroke-width="1.3" stroke-dasharray="7 5" marker-end="url(#open)"/>
+<rect x="446.0" y="284.0" width="68" height="20" fill="#fcfcfd"/><text x="480.0" y="299.0" font-size="13" font-style="italic" text-anchor="middle" fill="#333">«extend»</text>
+<line x1="1072.2" y1="331.0" x2="912.0" y2="387.5" stroke="#333" stroke-width="1.3" stroke-dasharray="7 5" marker-end="url(#open)"/>
+<rect x="958.1" y="348.3" width="68" height="20" fill="#fcfcfd"/><text x="992.1" y="363.3" font-size="13" font-style="italic" text-anchor="middle" fill="#333">«include»</text>
+<ellipse cx="480" cy="190" rx="130" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="480" y="195" font-size="15" text-anchor="middle" fill="#202124">Lập phiếu nhập kho</text>
+<ellipse cx="880" cy="190" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="880" y="185" font-size="15" text-anchor="middle" fill="#202124">Đối chiếu chứng từ</text>
+<text x="880" y="205" font-size="15" text-anchor="middle" fill="#202124">(thực nhận = đạt + lỗi)</text>
+<ellipse cx="480" cy="400" rx="130" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="480" y="395" font-size="15" text-anchor="middle" fill="#202124">Ghi khu cách ly</text>
+<text x="480" y="415" font-size="15" text-anchor="middle" fill="#202124">hàng lỗi</text>
+<ellipse cx="1160" cy="300" rx="130" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="1160" y="305" font-size="15" text-anchor="middle" fill="#202124">Duyệt phiếu nhập kho</text>
+<ellipse cx="1160" cy="500" rx="130" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="1160" y="495" font-size="15" text-anchor="middle" fill="#202124">Từ chối phiếu nhập</text>
+<text x="1160" y="515" font-size="15" text-anchor="middle" fill="#202124">(nhập lý do)</text>
+<ellipse cx="820" cy="420" rx="145" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="820" y="415" font-size="15" text-anchor="middle" fill="#202124">Cộng tồn hàng đạt chuẩn,</text>
+<text x="820" y="435" font-size="15" text-anchor="middle" fill="#202124">ghi nhận hàng lỗi</text>
+<ellipse cx="820" cy="740" rx="130" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="820" y="735" font-size="15" text-anchor="middle" fill="#202124">Xem phiếu nhập kho</text>
+<text x="820" y="755" font-size="15" text-anchor="middle" fill="#202124">(danh sách, chi tiết)</text>
+<path d="M690 92 H924.0 L938.0 106 V128 H690 Z" fill="#fff8e1" stroke="#b08900" stroke-width="1.2"/><path d="M924.0 92 V106 H938.0" fill="none" stroke="#b08900" stroke-width="1.2"/>
+<text x="703" y="116" font-size="14" fill="#3c3c3c">Chỉ chọn mặt hàng đang áp dụng</text>
+<path d="M1060 150 H1264.4 L1278.4 164 V206 H1060 Z" fill="#fff8e1" stroke="#b08900" stroke-width="1.2"/><path d="M1264.4 150 V164 H1278.4" fill="none" stroke="#b08900" stroke-width="1.2"/>
+<text x="1073" y="174" font-size="14" fill="#3c3c3c">Không được duyệt / từ chối</text>
+<text x="1073" y="194" font-size="14" fill="#3c3c3c">phiếu do chính mình lập</text>
+<path d="M330 458 H519.6 L533.6 472 V494 H330 Z" fill="#fff8e1" stroke="#b08900" stroke-width="1.2"/><path d="M519.6 458 V472 H533.6" fill="none" stroke="#b08900" stroke-width="1.2"/>
+<text x="343" y="482" font-size="14" fill="#3c3c3c">Bắt buộc khi có hàng lỗi</text>
+<path d="M860 540 H1071.8 L1085.8 554 V576 H860 Z" fill="#fff8e1" stroke="#b08900" stroke-width="1.2"/><path d="M1071.8 540 V554 H1085.8" fill="none" stroke="#b08900" stroke-width="1.2"/>
+<text x="873" y="564" font-size="14" fill="#3c3c3c">Từ chối: tồn kho giữ nguyên</text>
+<circle cx="130" cy="370" r="16" fill="#fff" stroke="#202124" stroke-width="2"/><path d="M130 386 V430 M106 400 H154 M130 430 L110 465 M130 430 L150 465" stroke="#202124" stroke-width="2" fill="none"/><text x="130" y="492" font-size="16" font-weight="600" text-anchor="middle" fill="#202124">Thủ kho</text>
+<circle cx="1510" cy="370" r="16" fill="#fff" stroke="#202124" stroke-width="2"/><path d="M1510 386 V430 M1486 400 H1534 M1510 430 L1490 465 M1510 430 L1530 465" stroke="#202124" stroke-width="2" fill="none"/><text x="1510" y="492" font-size="16" font-weight="600" text-anchor="middle" fill="#202124">Quản lý kho</text>
+<text x="300" y="878" font-size="13" fill="#5f6368">Nguồn: mã nguồn nhánh feature/items-receipts (backend/Modules, frontend/src), cập nhật 15/12/2026.</text>
+</svg>

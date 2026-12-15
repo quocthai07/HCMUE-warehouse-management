@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1170" viewBox="0 0 1600 1170" font-family="Segoe UI, Arial, sans-serif">
+<defs><marker id="open" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto"><path d="M1,1 L11,6 L1,11" fill="none" stroke="#333" stroke-width="1.4"/></marker></defs>
+<rect width="1600" height="1170" fill="#fff"/>
+<rect x="320" y="110" width="960" height="980" rx="8" fill="#fcfcfd" stroke="#333" stroke-width="1.6"/>
+<text x="340" y="138" font-size="17" font-weight="700" fill="#222">Hệ thống quản lý kho quà lưu niệm HCMUE</text>
+<path d="M130 434 V340 M130 784 V750 H50 V340 M1470 534 V70 H50 V340 H130 V307" fill="none" stroke="#333" stroke-width="1.5"/>
+<path d="M130 286 L119 307 H141 Z" fill="#fff" stroke="#333" stroke-width="1.5"/>
+<line x1="160" y1="180" x2="420.5" y2="186.5" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="195" x2="452.3" y2="264.4" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="490" x2="422.1" y2="476.9" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="840" x2="475.2" y2="721.8" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="845" x2="429.7" y2="814.7" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="850" x2="436.0" y2="891.4" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="855" x2="480.3" y2="987.1" stroke="#333" stroke-width="1.4"/>
+<line x1="1440" y1="590" x2="1158.8" y2="416.3" stroke="#333" stroke-width="1.4"/>
+<line x1="1440" y1="590" x2="1224.5" y2="621.7" stroke="#333" stroke-width="1.4"/>
+<line x1="1450" y1="625" x2="1141.7" y2="747.5" stroke="#333" stroke-width="1.4"/>
+<line x1="1450" y1="630" x2="1110.2" y2="882.7" stroke="#333" stroke-width="1.4"/>
+<line x1="1440" y1="590" x2="686.3" y2="487.2" stroke="#9aa0a6" stroke-width="1.4"/>
+<line x1="635.7" y1="503.6" x2="757.0" y2="557.5" stroke="#333" stroke-width="1.3" stroke-dasharray="7 5" marker-end="url(#open)"/>
+<rect x="662.3" y="519.6" width="68" height="20" fill="#fcfcfd"/><text x="696.3" y="534.6" font-size="13" font-style="italic" text-anchor="middle" fill="#333">«include»</text>
+<line x1="645.5" y1="658.3" x2="748.3" y2="620.3" stroke="#333" stroke-width="1.3" stroke-dasharray="7 5" marker-end="url(#open)"/>
+<rect x="662.9" y="628.3" width="68" height="20" fill="#fcfcfd"/><text x="696.9" y="643.3" font-size="13" font-style="italic" text-anchor="middle" fill="#333">«include»</text>
+<line x1="1051.7" y1="417.5" x2="877.6" y2="553.0" stroke="#333" stroke-width="1.3" stroke-dasharray="7 5" marker-end="url(#open)"/>
+<rect x="930.6" y="474.3" width="68" height="20" fill="#fcfcfd"/><text x="964.6" y="489.3" font-size="13" font-style="italic" text-anchor="middle" fill="#333">«include»</text>
+<ellipse cx="560" cy="190" rx="140" ry="40" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="180" font-size="12.5" font-weight="700" text-anchor="middle" fill="#3367d6">UC01</text>
+<text x="560" y="198" font-size="15" text-anchor="middle" fill="#202124">Đăng nhập</text>
+<ellipse cx="560" cy="290" rx="140" ry="40" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="280" font-size="12.5" font-weight="700" text-anchor="middle" fill="#3367d6">UC03</text>
+<text x="560" y="298" font-size="15" text-anchor="middle" fill="#202124">Tra cứu tồn kho</text>
+<ellipse cx="560" cy="470" rx="140" ry="40" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="452" font-size="12.5" font-weight="700" text-anchor="middle" fill="#3367d6">UC04</text>
+<text x="560" y="470" font-size="15" text-anchor="middle" fill="#202124">Lập phiếu đề xuất</text>
+<text x="560" y="488" font-size="15" text-anchor="middle" fill="#202124">cấp quà (BM02)</text>
+<ellipse cx="560" cy="690" rx="140" ry="40" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="672" font-size="12.5" font-weight="700" text-anchor="middle" fill="#3367d6">UC05</text>
+<text x="560" y="690" font-size="15" text-anchor="middle" fill="#202124">Duyệt / từ chối phiếu</text>
+<text x="560" y="708" font-size="15" text-anchor="middle" fill="#202124">(BM02 – BM05)</text>
+<ellipse cx="560" cy="800" rx="140" ry="40" fill="#f1f3f4" stroke="#80868b" stroke-width="1.6"/>
+<text x="560" y="782" font-size="12.5" font-weight="700" text-anchor="middle" fill="#80868b">UC02</text>
+<text x="560" y="800" font-size="15" text-anchor="middle" fill="#202124">Quản lý danh mục</text>
+<text x="560" y="818" font-size="15" text-anchor="middle" fill="#202124">mặt hàng (BM01)</text>
+<ellipse cx="560" cy="910" rx="140" ry="40" fill="#f1f3f4" stroke="#80868b" stroke-width="1.6"/>
+<text x="560" y="892" font-size="12.5" font-weight="700" text-anchor="middle" fill="#80868b">UC11</text>
+<text x="560" y="910" font-size="15" text-anchor="middle" fill="#202124">Báo cáo xuất – nhập –</text>
+<text x="560" y="928" font-size="15" text-anchor="middle" fill="#202124">tồn (BM06)</text>
+<ellipse cx="560" cy="1020" rx="140" ry="40" fill="#f1f3f4" stroke="#80868b" stroke-width="1.6"/>
+<text x="560" y="1010" font-size="12.5" font-weight="700" text-anchor="middle" fill="#80868b">UC01</text>
+<text x="560" y="1028" font-size="15" text-anchor="middle" fill="#202124">Quản trị tài khoản</text>
+<ellipse cx="830" cy="590" rx="125" ry="40" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="830" y="580" font-size="12.5" font-weight="700" text-anchor="middle" fill="#3367d6">UC10</text>
+<text x="830" y="598" font-size="15" text-anchor="middle" fill="#202124">Kiểm tra tồn khả dụng</text>
+<ellipse cx="1100" cy="380" rx="140" ry="40" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="1100" y="362" font-size="12.5" font-weight="700" text-anchor="middle" fill="#3367d6">UC06</text>
+<text x="1100" y="380" font-size="15" text-anchor="middle" fill="#202124">Lập phiếu xuất kho</text>
+<text x="1100" y="398" font-size="15" text-anchor="middle" fill="#202124">(BM03)</text>
+<ellipse cx="1100" cy="640" rx="140" ry="40" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="1100" y="622" font-size="12.5" font-weight="700" text-anchor="middle" fill="#3367d6">UC07</text>
+<text x="1100" y="640" font-size="15" text-anchor="middle" fill="#202124">Xác nhận giao hàng</text>
+<text x="1100" y="658" font-size="15" text-anchor="middle" fill="#202124">(BM03)</text>
+<ellipse cx="1060" cy="780" rx="140" ry="40" fill="#f1f3f4" stroke="#80868b" stroke-width="1.6"/>
+<text x="1060" y="770" font-size="12.5" font-weight="700" text-anchor="middle" fill="#80868b">UC08</text>
+<text x="1060" y="788" font-size="15" text-anchor="middle" fill="#202124">Nhập kho (BM04)</text>
+<ellipse cx="1060" cy="920" rx="140" ry="40" fill="#f1f3f4" stroke="#80868b" stroke-width="1.6"/>
+<text x="1060" y="910" font-size="12.5" font-weight="700" text-anchor="middle" fill="#80868b">UC09</text>
+<text x="1060" y="928" font-size="15" text-anchor="middle" fill="#202124">Kiểm kê (BM05)</text>
+<circle cx="130" cy="150" r="16" fill="#fff" stroke="#202124" stroke-width="2"/><path d="M130 166 V210 M106 180 H154 M130 210 L110 245 M130 210 L150 245" stroke="#202124" stroke-width="2" fill="none"/><text x="130" y="272" font-size="16" font-weight="600" text-anchor="middle" fill="#202124">Người dùng</text>
+<circle cx="130" cy="450" r="16" fill="#fff" stroke="#202124" stroke-width="2"/><path d="M130 466 V510 M106 480 H154 M130 510 L110 545 M130 510 L150 545" stroke="#202124" stroke-width="2" fill="none"/><text x="130" y="572" font-size="16" font-weight="600" text-anchor="middle" fill="#202124">Người yêu cầu</text>
+<circle cx="130" cy="800" r="16" fill="#fff" stroke="#202124" stroke-width="2"/><path d="M130 816 V860 M106 830 H154 M130 860 L110 895 M130 860 L150 895" stroke="#202124" stroke-width="2" fill="none"/><text x="130" y="922" font-size="16" font-weight="600" text-anchor="middle" fill="#202124">Quản lý kho</text>
+<circle cx="1470" cy="550" r="16" fill="#fff" stroke="#202124" stroke-width="2"/><path d="M1470 566 V610 M1446 580 H1494 M1470 610 L1450 645 M1470 610 L1490 645" stroke="#202124" stroke-width="2" fill="none"/><text x="1470" y="672" font-size="16" font-weight="600" text-anchor="middle" fill="#202124">Thủ kho</text>
+<ellipse cx="360" cy="1132" rx="26" ry="11" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.5"/>
+<text x="396" y="1137" font-size="14" fill="#333">Trong phạm vi demo</text>
+<ellipse cx="590" cy="1132" rx="26" ry="11" fill="#f1f3f4" stroke="#80868b" stroke-width="1.5"/>
+<text x="626" y="1137" font-size="14" fill="#333">Sau demo</text>
+<line x1="760" y1="1132" x2="800" y2="1132" stroke="#9aa0a6" stroke-width="1.6"/>
+<text x="812" y="1137" font-size="14" fill="#333">Thủ kho lập hộ BM02 (sau demo)</text>
+</svg>

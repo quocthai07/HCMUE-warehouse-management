@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" viewBox="0 0 1600 1200" font-family="Segoe UI, Arial, sans-serif">
+<defs><marker id="open" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto"><path d="M1,1 L11,6 L1,11" fill="none" stroke="#333" stroke-width="1.4"/></marker></defs>
+<rect width="1600" height="1200" fill="#fff"/>
+<rect x="320" y="60" width="960" height="1080" rx="8" fill="#fcfcfd" stroke="#333" stroke-width="1.6"/>
+<text x="340" y="88" font-size="17" font-weight="700" fill="#222">Hệ thống quản lý kho quà lưu niệm HCMUE</text>
+<text x="340" y="110" font-size="14" fill="#5f6368">Sơ đồ use case tổng quát</text>
+<path d="M130 454 V345" fill="none" stroke="#333" stroke-width="1.5"/>
+<path d="M130 854 V825 H50 V345" fill="none" stroke="#333" stroke-width="1.5"/>
+<path d="M1470 524 V30 H50 V345 H130 V311" fill="none" stroke="#333" stroke-width="1.5"/>
+<path d="M130 290 L119 311 H141 Z" fill="#fff" stroke="#333" stroke-width="1.5"/>
+<line x1="160" y1="190" x2="420.1" y2="186.7" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="190" x2="450.2" y2="258.9" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="190" x2="486.6" y2="349.2" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="510" x2="420.0" y2="510.0" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="510" x2="452.4" y2="583.1" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="910" x2="468.9" y2="801.9" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="910" x2="427.2" y2="883.3" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="910" x2="427.8" y2="950.2" stroke="#333" stroke-width="1.4"/>
+<line x1="160" y1="910" x2="476.0" y2="1036.4" stroke="#333" stroke-width="1.4"/>
+<line x1="1440" y1="580" x2="1112.0" y2="416.0" stroke="#333" stroke-width="1.4"/>
+<line x1="1440" y1="580" x2="1165.2" y2="538.8" stroke="#333" stroke-width="1.4"/>
+<line x1="1440" y1="580" x2="1156.5" y2="636.7" stroke="#333" stroke-width="1.4"/>
+<line x1="1440" y1="580" x2="1107.0" y2="763.1" stroke="#333" stroke-width="1.4"/>
+<ellipse cx="560" cy="185" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="190" font-size="15" text-anchor="middle" fill="#202124">Đăng nhập / đăng xuất</text>
+<ellipse cx="560" cy="285" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="290" font-size="15" text-anchor="middle" fill="#202124">Xem tổng quan</text>
+<ellipse cx="560" cy="385" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="390" font-size="15" text-anchor="middle" fill="#202124">Tra cứu tồn kho</text>
+<ellipse cx="560" cy="510" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="515" font-size="15" text-anchor="middle" fill="#202124">Lập đề xuất cấp quà</text>
+<ellipse cx="560" cy="610" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="615" font-size="15" text-anchor="middle" fill="#202124">Theo dõi đề xuất của mình</text>
+<ellipse cx="560" cy="770" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="765" font-size="15" text-anchor="middle" fill="#202124">Xét duyệt đề xuất</text>
+<text x="560" y="785" font-size="15" text-anchor="middle" fill="#202124">(duyệt / từ chối)</text>
+<ellipse cx="560" cy="870" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="875" font-size="15" text-anchor="middle" fill="#202124">Duyệt phiếu xuất kho</text>
+<ellipse cx="560" cy="970" rx="150" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="965" font-size="15" text-anchor="middle" fill="#202124">Quản lý danh mục mặt hàng</text>
+<text x="560" y="985" font-size="15" text-anchor="middle" fill="#202124">(thêm, sửa, ngưng áp dụng)</text>
+<ellipse cx="560" cy="1070" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="560" y="1075" font-size="15" text-anchor="middle" fill="#202124">Duyệt phiếu nhập kho</text>
+<ellipse cx="1040" cy="800" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="1040" y="805" font-size="15" text-anchor="middle" fill="#202124">Lập phiếu nhập kho</text>
+<ellipse cx="1040" cy="380" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="1040" y="385" font-size="15" text-anchor="middle" fill="#202124">Xem đề xuất đã duyệt</text>
+<ellipse cx="1040" cy="520" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="1040" y="525" font-size="15" text-anchor="middle" fill="#202124">Lập phiếu xuất kho</text>
+<ellipse cx="1040" cy="660" rx="140" ry="42" fill="#e8f0fe" stroke="#3367d6" stroke-width="1.6"/>
+<text x="1040" y="655" font-size="15" text-anchor="middle" fill="#202124">Bàn giao hàng,</text>
+<text x="1040" y="675" font-size="15" text-anchor="middle" fill="#202124">hoàn tất phiếu xuất</text>
+<circle cx="130" cy="150" r="16" fill="#fff" stroke="#202124" stroke-width="2"/><path d="M130 166 V210 M106 180 H154 M130 210 L110 245 M130 210 L150 245" stroke="#202124" stroke-width="2" fill="none"/><text x="130" y="272" font-size="16" font-weight="600" text-anchor="middle" fill="#202124">Người dùng</text>
+<circle cx="130" cy="470" r="16" fill="#fff" stroke="#202124" stroke-width="2"/><path d="M130 486 V530 M106 500 H154 M130 530 L110 565 M130 530 L150 565" stroke="#202124" stroke-width="2" fill="none"/><text x="130" y="592" font-size="16" font-weight="600" text-anchor="middle" fill="#202124">Người yêu cầu</text>
+<circle cx="130" cy="870" r="16" fill="#fff" stroke="#202124" stroke-width="2"/><path d="M130 886 V930 M106 900 H154 M130 930 L110 965 M130 930 L150 965" stroke="#202124" stroke-width="2" fill="none"/><text x="130" y="992" font-size="16" font-weight="600" text-anchor="middle" fill="#202124">Quản lý kho</text>
+<circle cx="1470" cy="540" r="16" fill="#fff" stroke="#202124" stroke-width="2"/><path d="M1470 556 V600 M1446 570 H1494 M1470 600 L1450 635 M1470 600 L1490 635" stroke="#202124" stroke-width="2" fill="none"/><text x="1470" y="662" font-size="16" font-weight="600" text-anchor="middle" fill="#202124">Thủ kho</text>
+<text x="320" y="1178" font-size="13" fill="#5f6368">Nguồn: mã nguồn nhánh feature/items-receipts (backend/Modules, frontend/src), cập nhật 15/12/2026.</text>
+</svg>
