@@ -1,22 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { listRequests } from './requestApi.js'
-import { REQUEST_ROLE_LABELS, documentId, requestRole } from './requestFormat.js'
+import { REQUEST_ROLE_LABELS, documentId } from './requestFormat.js'
 import CreateStockRequestForm from './CreateStockRequestForm.jsx'
 import StockRequestDetail from './StockRequestDetail.jsx'
 import StockRequestList from './StockRequestList.jsx'
-import RequestError from './RequestError.jsx'
 import './requests.css'
 
-function storedRole() {
-  try {
-    return requestRole(sessionStorage.getItem('accessToken'))
-  } catch {
-    return null
-  }
-}
-
-export default function ServerRequests({ mode, navigate, onOpenIssue, onCreateIssue }) {
-  const [role, setRole] = useState(storedRole)
+// Vai trò lấy từ phiên đăng nhập (/api/auth/me). Máy chủ vẫn kiểm tra quyền ở từng API.
+export default function ServerRequests({ role, mode, navigate, onOpenIssue, onCreateIssue }) {
   const [requests, setRequests] = useState([])
   const [loadedKey, setLoadedKey] = useState(null)
   const [error, setError] = useState(null)
@@ -36,9 +27,9 @@ export default function ServerRequests({ mode, navigate, onOpenIssue, onCreateIs
   const goTo = useCallback(
     nextMode => {
       if (navigate) {
-        navigate('server-requests', nextMode)
+        navigate('requests', nextMode)
       } else {
-        window.location.hash = nextMode ? `server-requests/${nextMode}` : 'server-requests'
+        window.location.hash = nextMode ? `requests/${nextMode}` : 'requests'
       }
     },
     [navigate]
@@ -64,74 +55,12 @@ export default function ServerRequests({ mode, navigate, onOpenIssue, onCreateIs
     return () => controller.abort()
   }, [shouldFetchList, listKey])
 
-  function connect(event) {
-    event.preventDefault()
-    const token = new FormData(event.currentTarget).get('jwt').trim().replace(/^Bearer\s+/i, '')
-    const nextRole = requestRole(token)
-    if (!Object.hasOwn(REQUEST_ROLE_LABELS, nextRole)) {
-      setError(new Error('Mã truy cập cần có vai trò REQUESTER, CLERK hoặc MANAGER.'))
-      return
-    }
-    try {
-      sessionStorage.setItem('accessToken', token)
-      setError(null)
-      setRole(nextRole)
-    } catch {
-      setError(new Error('Trình duyệt không cho lưu phiên truy cập.'))
-    }
-  }
-
-  function disconnect() {
-    sessionStorage.removeItem('accessToken')
-    setRole(null)
-    setRequests([])
-    setError(null)
-    setCreatedNotice('')
-    goTo('')
-  }
-
   if (!hasRole) {
-    return (
-      <section className="panel request-panel request-connection">
-        <h2>Truy cập đề xuất cấp quà (BM02)</h2>
-        <p className="muted">
-          Dùng mã truy cập JWT của người yêu cầu, thủ kho hoặc quản lý kho. Mã chỉ được lưu trong thẻ
-          trình duyệt này.
-        </p>
-        <form className="request-panel" onSubmit={connect}>
-          <label className="field">
-            Mã truy cập
-            <input
-              type="password"
-              name="jwt"
-              required
-              autoComplete="off"
-              placeholder="Dán JWT của hệ thống kho"
-            />
-          </label>
-          <RequestError error={error} />
-          <div className="page-actions">
-            <button type="submit" className="btn btn-primary">
-              Tiếp tục
-            </button>
-            <a className="btn btn-secondary" href="#dashboard">
-              Dùng dữ liệu minh họa
-            </a>
-          </div>
-        </form>
-      </section>
-    )
+    return <p className="error-banner" role="alert">Tài khoản không có vai trò được phép xem đề xuất cấp quà.</p>
   }
 
   return (
     <div className="document-page">
-      <div className="panel-heading request-toolbar">
-        <span className="badge approved">Máy chủ · {REQUEST_ROLE_LABELS[role]}</span>
-        <button type="button" className="btn btn-secondary" onClick={disconnect}>
-          Xóa mã truy cập
-        </button>
-      </div>
-
       {createdNotice && (
         <p role="status" className="doc-info-note">
           {createdNotice}

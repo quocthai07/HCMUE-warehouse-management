@@ -1,52 +1,25 @@
-import { useEffect, useState } from 'react'
-import DocumentPages from './DocumentPages.jsx'
-import ManagementPages from './ManagementPages.jsx'
-import {
-  ROLE_LABELS, STATUS_LABELS, applyAction, createInitialState, isLow, visibleDocuments,
-} from './warehouse.js'
-
+import { useCallback, useEffect, useState } from 'react'
+import { ROLE_LABELS, SESSION_EXPIRED_EVENT, clearSession, currentUser, getToken, logout, readInventory } from './api.js'
 import Icon from './Icon.jsx'
-import Dashboard from './Dashboard.jsx'
+import InventoryPage from './InventoryPage.jsx'
+import LoginPage from './LoginPage.jsx'
+import Modal from './Modal.jsx'
+import Overview from './Overview.jsx'
 import ServerIssues from './features/issues/ServerIssues.jsx'
 import ServerRequests from './features/requests/ServerRequests.jsx'
-import Modal from './Modal.jsx'
+import { listRequests } from './features/requests/requestApi.js'
+import { REQUEST_STATUS_LABELS } from './features/requests/requestFormat.js'
+import './documents.css'
+import './session.css'
 
-const allRoles = ['requester', 'keeper', 'manager']
+const STAFF = ['CLERK', 'MANAGER']
+const ALL = ['REQUESTER', ...STAFF]
+// Menu theo vai trò. Máy chủ vẫn kiểm tra quyền ở từng API.
 const pages = {
-  server: { label: 'Xuất kho', roles: allRoles, description: 'Tra cứu và xử lý phiếu xuất BM03 trên máy chủ.' },
-  'server-requests': { label: 'Đề xuất cấp quà (BM02)', roles: allRoles, description: 'Lập, tra cứu và xét duyệt đề xuất cấp quà BM02 trên máy chủ.' },
-  dashboard: { label: 'Tổng quan', icon: 'dashboard', roles: allRoles, group: 'Kho hàng', description: 'Theo dõi tình hình tồn kho và các chứng từ gần đây.' },
-  inventory: { label: 'Danh mục & tồn kho', icon: 'box', roles: allRoles, group: 'Kho hàng', description: 'Tra cứu mã SKU, tồn thực tế, lượng giữ chỗ và tồn khả dụng của từng mặt hàng.' },
-  requests: { label: 'Đề xuất cấp quà', icon: 'request', roles: allRoles, group: 'Kho hàng', description: 'Theo dõi đề xuất cấp quà từ lúc gửi xét duyệt đến khi hoàn tất.' },
-  receipts: { label: 'Nhập kho', icon: 'inbox', roles: ['keeper', 'manager'], group: 'Nghiệp vụ', description: 'Đối chiếu chứng từ giao hàng và ghi nhận số lượng đạt chuẩn hoặc lỗi hỏng.' },
-  issues: { label: 'Xuất kho', icon: 'outbound', roles: ['keeper', 'manager'], group: 'Nghiệp vụ', description: 'Lập phiếu từ đề xuất đã được duyệt và xác nhận bàn giao đủ hàng.' },
-  stocktake: { label: 'Kiểm kê', icon: 'clipboard', roles: ['keeper', 'manager'], group: 'Nghiệp vụ', description: 'Đối chiếu số thực đếm với sổ kho và gửi đề nghị điều chỉnh khi có chênh lệch.' },
-  approvals: { label: 'Xét duyệt', icon: 'approve', roles: ['manager'], group: 'Quản lý', description: 'Kiểm tra, phê duyệt hoặc từ chối chứng từ nghiệp vụ kho.' },
-  reports: { label: 'Báo cáo kho', icon: 'report', roles: ['manager'], group: 'Quản lý', description: 'Tổng hợp tồn đầu kỳ, nhập, xuất, điều chỉnh và tồn cuối kỳ theo mặt hàng.' },
-  users: { label: 'Người dùng', icon: 'users', roles: ['manager'], group: 'Quản lý', description: 'Quản lý tài khoản và quyền thao tác của ba vai trò trong hệ thống.' },
-}
-const docPages = { request: 'requests', issue: 'issues', receipt: 'receipts', count: 'stocktake' }
-const documentRoutes = new Set(['requests', 'receipts', 'issues', 'stocktake', 'approvals'])
-const workspaceStorage = 'hcmue-warehouse-v1'
-const accountStorage = 'hcmue-warehouse-account-v1'
-const notices = {
-  saveItem: 'Đã lưu mặt hàng.', toggleItem: 'Đã cập nhật trạng thái mặt hàng.',
-  saveUser: 'Đã lưu tài khoản.', toggleUser: 'Đã cập nhật trạng thái tài khoản.',
-  createDocument: 'Đã lưu chứng từ.', handover: 'Đã xác nhận bàn giao và cập nhật tồn kho.',
-}
-
-function readSaved(key) {
-  try {
-    return JSON.parse(localStorage.getItem(key))
-  } catch {
-    return null
-  }
-}
-
-function restoreWorkspace() {
-  const saved = readSaved(workspaceStorage)
-  if (saved && ['items', 'users', 'documents', 'movements'].every(key => Array.isArray(saved[key]))) return saved
-  return createInitialState()
+  dashboard: { label: 'Tổng quan', icon: 'dashboard', roles: ALL, description: '' },
+  inventory: { label: 'Tồn kho', icon: 'box', roles: ALL, description: 'Tra cứu tồn thực tế, lượng giữ chỗ và tồn khả dụng của từng mặt hàng.' },
+  requests: { label: 'Đề xuất cấp quà', icon: 'request', roles: ALL, description: 'Lập, tra cứu và xét duyệt đề xuất cấp quà (BM02).' },
+  issues: { label: 'Xuất hàng', icon: 'outbound', roles: STAFF, description: 'Lập, duyệt và bàn giao phiếu xuất kho (BM03).' },
 }
 
 function readRoute() {
@@ -54,214 +27,204 @@ function readRoute() {
   return { page: Object.hasOwn(pages, page) ? page : 'dashboard', mode }
 }
 
-function App() {
-  const [state, setState] = useState(restoreWorkspace)
-  const [actorId, setActorId] = useState(() => readSaved(accountStorage))
+export default function App() {
+  const [session, setSession] = useState(() => ({ status: getToken() ? 'checking' : 'anonymous', user: null, notice: '' }))
+
+  // Tải lại trang: xác minh token của thẻ này với máy chủ để luôn hiển thị đúng người.
+  useEffect(() => {
+    if (session.status !== 'checking') return
+    const controller = new AbortController()
+    currentUser(AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]))
+      .then(user => setSession({ status: 'ready', user, notice: '' }))
+      .catch(error => {
+        if (controller.signal.aborted) return
+        if (error.status !== 401) clearSession()
+        setSession({ status: 'anonymous', user: null, notice: error.status === 401 ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' : error.message })
+      })
+    return () => controller.abort()
+  }, [session.status])
+
+  useEffect(() => {
+    const expired = () => setSession({ status: 'anonymous', user: null, notice: 'Phiên đăng nhập đã hết hạn hoặc đã bị thu hồi. Vui lòng đăng nhập lại.' })
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired)
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, expired)
+  }, [])
+
+  async function signOut() {
+    let notice = ''
+    try {
+      await logout()
+    } catch {
+      notice = 'Đã xóa phiên trên trình duyệt này, nhưng máy chủ chưa xác nhận đăng xuất.'
+    }
+    window.location.hash = ''
+    setSession({ status: 'anonymous', user: null, notice })
+  }
+
+  if (session.status === 'checking') return <main className="empty-state">Đang kiểm tra phiên đăng nhập…</main>
+  if (session.status === 'anonymous') {
+    return <LoginPage notice={session.notice} onLogin={user => setSession({ status: 'ready', user, notice: '' })} />
+  }
+  return <Workspace key={session.user.id} user={session.user} onLogout={signOut} />
+}
+
+function Workspace({ user, onLogout }) {
   const [route, setRoute] = useState(readRoute)
   const [dialog, setDialog] = useState('')
   const [expanded, setExpanded] = useState(false)
-  const [notice, setNotice] = useState('')
-  const [storageError, setStorageError] = useState(false)
-
-  const activeUsers = state.users.filter(user => user.active)
-  const actor = activeUsers.find(user => user.id === actorId) || activeUsers.find(user => user.role === 'manager') || activeUsers[0]
-  const page = actor && pages[route.page].roles.includes(actor.role) ? route.page : 'dashboard'
+  const [signingOut, setSigningOut] = useState(false)
+  const page = pages[route.page].roles.includes(user.role) ? route.page : 'dashboard'
   const info = pages[page]
-  const server = page === 'server' || page === 'server-requests'
 
   useEffect(() => {
-    function shortcuts(event) {
-      if (!server && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    const updateRoute = () => { setRoute(readRoute()); setExpanded(false); setDialog('') }
+    const shortcuts = event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setDialog('search')
         setExpanded(false)
       }
     }
-    window.addEventListener('keydown', shortcuts)
-    return () => window.removeEventListener('keydown', shortcuts)
-  }, [server])
-
-  useEffect(() => {
-    const updateRoute = () => { setRoute(readRoute()); setExpanded(false); setDialog('') }
-    const desktop = window.matchMedia('(min-width: 961px)')
-    const closeMenu = () => setExpanded(false)
-    desktop.addEventListener('change', closeMenu)
     window.addEventListener('hashchange', updateRoute)
+    window.addEventListener('keydown', shortcuts)
     return () => {
-      desktop.removeEventListener('change', closeMenu)
       window.removeEventListener('hashchange', updateRoute)
+      window.removeEventListener('keydown', shortcuts)
     }
   }, [])
 
   useEffect(() => {
-    if (!notice) return
-    const timer = window.setTimeout(() => setNotice(''), 4500)
-    return () => window.clearTimeout(timer)
-  }, [notice])
-
-  useEffect(() => {
     document.title = info.label + ' | Kho quà lưu niệm HCMUE'
     window.scrollTo(0, 0)
-  }, [page, info.label, route.mode])
+  }, [info.label, route.mode])
 
-  function navigate(nextPage, mode) {
-    const fragment = nextPage + (mode ? '/' + mode : '')
-    window.location.hash = fragment
-    if (route.page === nextPage && route.mode === mode) window.scrollTo(0, 0)
+  const navigate = useCallback((nextPage, mode) => {
+    window.location.hash = nextPage + (mode ? '/' + mode : '')
     setExpanded(false)
     setDialog('')
+  }, [])
+
+  async function signOut() {
+    setSigningOut(true)
+    await onLogout()
   }
 
-  function switchUser(event) {
-    const nextActor = activeUsers.find(user => String(user.id) === event.target.value)
-    if (!nextActor) return
-    try {
-      localStorage.setItem(accountStorage, JSON.stringify(nextActor.id))
-    } catch { setStorageError(true) }
-    setActorId(nextActor.id)
-    setNotice('')
-    if (!pages[page].roles.includes(nextActor.role)) navigate('dashboard')
-    else if (route.mode) navigate(page)
-  }
-
-  function dispatch(action) {
-    const next = applyAction(state, actor, action)
-    try {
-      localStorage.setItem(workspaceStorage, JSON.stringify(next))
-    } catch { setStorageError(true) }
-    setState(next)
-    const message = action.kind === 'reviewDocument'
-      ? action.decision === 'approve' ? 'Đã phê duyệt chứng từ.' : 'Đã ghi nhận từ chối chứng từ.'
-      : notices[action.kind]
-    setNotice(message || 'Đã lưu thay đổi.')
-    return next
-  }
-
-  if (!actor) return <main className="empty-state">Hiện không có tài khoản đang hoạt động.</main>
-
-  const pageProps = { page, state, actor, dispatch, initialMode: route.mode, sessionKey: actor.id }
-  const lowItems = state.items.filter(isLow)
-  const pending = state.documents.filter(doc => doc.status === 'pending').length
+  const initials = user.username.replace(/^demo_/, '').slice(0, 2).toUpperCase()
   return (
     <div className="app-shell" onKeyDown={event => { if (event.key === 'Escape' && expanded) setExpanded(false) }}>
       <a className="skip-link" href="#main-content" onClick={event => {
         event.preventDefault()
         document.getElementById('main-content')?.focus()
       }}>Đến nội dung chính</a>
-      <Sidebar actor={actor} current={page} expanded={expanded} pending={pending} onClose={() => setExpanded(false)}/>
+      <Sidebar role={user.role} current={page} expanded={expanded} onClose={() => setExpanded(false)} onLogout={signOut} signingOut={signingOut} />
       <div className="workspace" inert={expanded}>
         <header className="topbar">
-          <button type="button" className="icon-button mobile-menu" aria-label="Mở điều hướng" aria-controls="workspace-navigation" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}><Icon name="menu"/></button>
-          <span className="location"><Icon name={server ? 'server' : 'campus'} size={22}/>{server ? 'Dữ liệu máy chủ' : 'Kho Trung tâm CS1'}</span>
-          {server ? <a className="btn btn-secondary" href="#dashboard">Bản minh họa</a> : <>
-            <button className="global-search" aria-label="Tìm kiếm nhanh" onClick={() => setDialog('search')}>
-              <Icon name="search" size={19}/><span>Tìm kiếm nhanh...</span><kbd>Ctrl K</kbd>
-            </button>
-            <button className={'icon-button bell' + (actor.role !== 'requester' && (lowItems.length || pending) ? ' unread' : '')}
-              aria-label="Thông báo" onClick={() => setDialog('alerts')}><Icon name="bell" size={22}/></button>
-            <label className="profile">
-              <span className="profile-avatar" aria-hidden="true">{actor.name.trim().split(/\s+/).slice(-2).map(word => word[0]).join('')}</span>
-              <span className="profile-info">{actor.name}<small>{ROLE_LABELS[actor.role]} · Minh họa</small></span>
-              <Icon name="dropdown" size={16}/>
-              <select value={String(actor.id)} onChange={switchUser} aria-label="Tài khoản dùng thử">
-                {allRoles.map(role => <optgroup label={ROLE_LABELS[role]} key={role}>
-                  {activeUsers.filter(user => user.role === role).map(user => <option key={user.id} value={String(user.id)}>{user.name}</option>)}
-                </optgroup>)}
-              </select>
-            </label>
-          </>}
+          <button type="button" className="icon-button mobile-menu" aria-label="Mở điều hướng" aria-controls="workspace-navigation" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}><Icon name="menu" /></button>
+          <span className="location"><Icon name="campus" size={22} />Kho Trung tâm CS1</span>
+          <button className="global-search" aria-label="Tìm kiếm nhanh" onClick={() => setDialog('search')}>
+            <Icon name="search" size={19} /><span>Tìm kiếm nhanh...</span><kbd>Ctrl K</kbd>
+          </button>
+          <button className="icon-button bell" aria-label="Thông báo" onClick={() => setDialog('alerts')}><Icon name="bell" size={22} /></button>
+          <div className="profile profile-static">
+            <span className="profile-avatar" aria-hidden="true">{initials}</span>
+            <span className="profile-info">{user.username}<small>{ROLE_LABELS[user.role]} · Kho Trung tâm CS1</small></span>
+          </div>
         </header>
         <main id="main-content" className="workspace-content" tabIndex={-1}>
           {page !== 'dashboard' && <div className="page-header"><h1>{info.label}</h1><p>{info.description}</p></div>}
-          {!server && storageError && <p role="alert" className="error-banner">Trình duyệt không lưu được dữ liệu. Các thay đổi chỉ có hiệu lực trong phiên hiện tại.</p>}
-          {page === 'server' ? <ServerIssues mode={route.mode} navigate={navigate}/>
-            : page === 'server-requests' ? <ServerRequests mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('server', String(issueId))} onCreateIssue={() => navigate('server', 'new')}/>
-            : page === 'dashboard' ? <Dashboard state={state} actor={actor} navigate={navigate} openSearch={setDialog}/>
-            : documentRoutes.has(page) ? <DocumentPages key={page + '/' + (route.mode || '') + '/' + actor.id} {...pageProps}/>
-            : <ManagementPages key={page + '/' + (route.mode || '') + '/' + actor.id} {...pageProps}/>}
-          <footer className="workspace-footer"><span>HCMUE · Kho quà lưu niệm</span><span>{server ? 'Dữ liệu máy chủ' : 'Dữ liệu minh họa'}</span></footer>
+          {page === 'dashboard' ? <Overview user={user} navigate={navigate} />
+            : page === 'inventory' ? <InventoryPage key={route.mode || ''} role={user.role} initialSearch={route.mode?.startsWith('sku-') ? route.mode.slice(4) : ''} lowOnly={route.mode === 'low'} />
+            : page === 'requests' ? <ServerRequests role={user.role} mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('issues', String(issueId))} onCreateIssue={request => navigate('issues', 'from-' + request.id)} />
+            : <ServerIssues role={user.role} mode={route.mode} navigate={navigate} />}
+          <footer className="workspace-footer"><span>HCMUE · Kho quà lưu niệm</span><span>Kho Trung tâm CS1</span></footer>
         </main>
       </div>
-      {dialog && !server && <Lookup key={dialog} type={dialog} onClose={() => setDialog('')} state={state} actor={actor} navigate={navigate}/>}
-      {!server && <div className="toast-region" aria-live="polite">{notice && <div className="toast"><Icon name="check" size={17}/><span>{notice}</span><button type="button" className="icon-button" aria-label="Đóng thông báo" onClick={() => setNotice('')}><Icon name="close" size={17}/></button></div>}</div>}
+      {dialog && <Lookup key={dialog} type={dialog} role={user.role} userId={user.id} navigate={navigate} onClose={() => setDialog('')} />}
     </div>
   )
 }
 
-function Sidebar({ actor, current, pending, expanded, onClose }) {
-  const server = current === 'server' || current === 'server-requests'
+function Sidebar({ role, current, expanded, onClose, onLogout, signingOut }) {
   useEffect(() => {
     if (expanded) document.querySelector('.brand .mobile-menu')?.focus()
   }, [expanded])
+  const links = Object.entries(pages).filter(([, item]) => item.roles.includes(role))
   return <>
-    {expanded && <button className="menu-overlay" aria-label="Đóng điều hướng" onClick={onClose}/>}
+    {expanded && <button className="menu-overlay" aria-label="Đóng điều hướng" onClick={onClose} />}
     <aside id="workspace-navigation" className={'sidebar' + (expanded ? ' sidebar-open' : '')}>
       <div className="brand">
-        <img alt="" width="43" height="43" src="/warehouse/logo.svg"/>
+        <img alt="" width="43" height="43" src="/warehouse/logo.svg" />
         <div>HCMUE<small>Kho quà lưu niệm</small></div>
-        <button className="icon-button mobile-menu" aria-label="Đóng menu" onClick={onClose}><Icon name="close"/></button>
+        <button className="icon-button mobile-menu" aria-label="Đóng menu" onClick={onClose}><Icon name="close" /></button>
       </div>
       <nav aria-label="Điều hướng kho">
-        {server ? <div className="nav-group">
-          <span className="nav-group-title">Máy chủ</span>
-          <a className={'nav-link' + (current === 'server-requests' ? ' nav-active' : '')} aria-current={current === 'server-requests' ? 'page' : undefined} href="#server-requests" onClick={onClose}><Icon name="request"/>Đề xuất cấp quà</a>
-          <a className={'nav-link' + (current === 'server' ? ' nav-active' : '')} aria-current={current === 'server' ? 'page' : undefined} href="#server" onClick={onClose}><Icon name="outbound"/>Xuất kho</a>
-        </div> : ['Kho hàng', 'Nghiệp vụ', 'Quản lý'].map(group => {
-          const links = Object.entries(pages).filter(([, item]) => item.group === group && item.roles.includes(actor.role))
-          if (!links.length) return null
-          return <div className="nav-group" key={group}>
-            <span className="nav-group-title">{group}</span>
-            {links.map(([id, item]) => <a key={id} href={'#' + id} onClick={onClose} className={'nav-link' + (current === id ? ' nav-active' : '')} aria-current={current === id ? 'page' : undefined}>
-              <Icon name={item.icon}/><span>{item.label}</span>{id === 'approvals' && pending > 0 && <b className="nav-count">{pending}</b>}
-            </a>)}
-          </div>
-        })}
+        <div className="nav-group">
+          <span className="nav-group-title">Nghiệp vụ kho</span>
+          {links.map(([id, item]) => <a key={id} href={'#' + id} onClick={onClose} className={'nav-link' + (current === id ? ' nav-active' : '')} aria-current={current === id ? 'page' : undefined}>
+            <Icon name={item.icon} /><span>{item.label}</span>
+          </a>)}
+        </div>
       </nav>
-      <div className="campus"/>
+      <div className="campus" />
       <div className="sidebar-foot">
-        {server ? <a className="nav-link" href="#dashboard" onClick={onClose}>
-          <Icon name="dashboard"/>Bản minh họa
-        </a> : <>
-          <a className="nav-link" href="#server-requests" onClick={onClose}><Icon name="request"/>Đề xuất máy chủ</a>
-          <a className="nav-link" href="#server" onClick={onClose}><Icon name="server"/>Phiếu xuất máy chủ</a>
-        </>}
+        <button type="button" className="nav-link" onClick={onLogout} disabled={signingOut}>
+          <Icon name="logout" />{signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
+        </button>
       </div>
     </aside>
   </>
 }
 
-function Lookup({ type, state, actor, onClose, navigate }) {
+// Tìm nhanh (Ctrl K) và Thông báo dùng chung dữ liệu tồn kho và BM02 trong phạm vi vai trò.
+function Lookup({ type, role, userId, navigate, onClose }) {
   const [search, setSearch] = useState('')
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
   const alerts = type === 'alerts'
-  const title = alerts ? 'Thông báo' : type === 'pending' ? 'Chứng từ chờ duyệt' : type === 'documents' ? 'Tất cả chứng từ' : 'Tìm kiếm nhanh'
-  const requester = actor.role === 'requester'
-  const docs = visibleDocuments(state, actor)
-    .filter(doc => !requester || doc.type === 'request')
-    .filter(doc => type !== 'pending' || doc.status === 'pending')
-    .filter(doc => !alerts || (requester ? doc.status !== 'pending' : actor.role === 'manager' ? doc.status === 'pending' : doc.status === 'approved' && ['request', 'issue'].includes(doc.type)))
-    .sort((a, b) => b.date.localeCompare(a.date))
-  const items = ['documents','pending'].includes(type) ? [] : state.items.filter(item => item.active && (!alerts || (!requester && isLow(item))))
-  const results = [
-    ...items.map(item => ({
-      code: item.sku, title: item.name, note: alerts ? 'Tồn thấp · còn ' + item.onHand + ' ' + item.unit : item.category,
-      page: 'inventory', mode: 'sku-' + item.sku, icon: 'box',
-    })),
-    ...docs.map(doc => ({
-      code: doc.id, title: doc.title, note: STATUS_LABELS[doc.status] + ' · ' + (doc.recipient || doc.supplier || doc.area),
-      page: docPages[doc.type], mode: 'detail-' + doc.id, icon: pages[docPages[doc.type]].icon,
-    })),
-  ].filter(row => (row.code + ' ' + row.title + ' ' + row.note).toLowerCase().includes(search.trim().toLowerCase()))
-  return <Modal title={title} onClose={onClose}>
+  const staff = STAFF.includes(role)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
+    Promise.all([readInventory(signal), listRequests(signal)])
+      .then(([items, requests]) => { if (!controller.signal.aborted) setData({ items, requests }) })
+      .catch(err => { if (!controller.signal.aborted) setError(err.message) })
+    return () => controller.abort()
+  }, [])
+
+  let rows = []
+  if (data) {
+    const items = data.items
+      .filter(item => !alerts || (staff && item.isLowStock))
+      .map(item => ({
+        key: 'sku-' + item.sku, icon: 'box', title: item.name, code: item.sku,
+        note: alerts ? `Tồn thấp · còn ${item.onHand} ${item.unit}, ngưỡng ${item.minimumStock}` : `${item.category} · khả dụng ${item.available}`,
+        go: () => navigate('inventory', 'sku-' + item.sku),
+      }))
+    const wanted = request => !alerts
+      || (role === 'MANAGER' && request.status === 'PENDING')
+      || (role === 'CLERK' && request.status === 'APPROVED' && request.issueId == null)
+      || (role === 'REQUESTER' && request.requesterId === userId && request.status !== 'PENDING')
+    const requests = data.requests.filter(wanted).map(request => ({
+      key: request.code, icon: 'request', title: request.purpose, code: request.code,
+      note: `${REQUEST_STATUS_LABELS[request.status] ?? request.status} · ${request.receiver}`,
+      go: () => navigate('requests', String(request.id)),
+    }))
+    const text = search.trim().toLowerCase()
+    rows = [...requests, ...items].filter(row => (row.code + ' ' + row.title + ' ' + row.note).toLowerCase().includes(text))
+  }
+
+  return <Modal title={alerts ? 'Thông báo' : 'Tìm kiếm nhanh'} onClose={onClose}>
     {!alerts && <label className="field"><span className="sr-only">Từ khóa</span>
-      <input type="search" placeholder="Tìm theo mã, tên hoặc người nhận" value={search} onChange={event => setSearch(event.target.value)}/>
+      <input type="search" placeholder="Tìm theo mã SKU, mã DX hoặc mục đích" value={search} onChange={event => setSearch(event.target.value)} />
     </label>}
+    {error && <p className="error-banner" role="alert">{error}</p>}
     <div className="lookup-results">
-      {results.map(row => <button key={row.page + row.code} onClick={() => navigate(row.page, row.mode)}>
-        <Icon name={row.icon}/><span>{row.title}<small>{row.code} · {row.note}</small></span><Icon name="chevron" size={16}/>
+      {!data && !error && <p className="empty-state">Đang tải…</p>}
+      {rows.map(row => <button key={row.key} onClick={row.go}>
+        <Icon name={row.icon} /><span>{row.title}<small>{row.code} · {row.note}</small></span><Icon name="chevron" size={16} />
       </button>)}
-      {!results.length && <p className="empty-state">{alerts ? 'Chưa có thông báo.' : 'Không có kết quả phù hợp.'}</p>}
+      {data && !rows.length && <p className="empty-state">{alerts ? 'Chưa có thông báo.' : 'Không có kết quả phù hợp.'}</p>}
     </div>
   </Modal>
 }
-
-export default App

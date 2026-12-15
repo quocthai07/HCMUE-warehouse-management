@@ -202,7 +202,7 @@ export default function StockRequestDetail({
                 Mở phiếu xuất {issueCode}
               </button>
             ) : (
-              <a className="btn btn-primary" href={'#server/' + request.issueId}>
+              <a className="btn btn-primary" href={'#issues/' + request.issueId}>
                 Mở phiếu xuất {issueCode}
               </a>
             )
@@ -217,7 +217,7 @@ export default function StockRequestDetail({
                 Lập phiếu xuất (BM03)
               </button>
             ) : (
-              <a className="btn btn-primary" href="#server/new">
+              <a className="btn btn-primary" href="#issues/new">
                 Lập phiếu xuất (BM03)
               </a>
             )

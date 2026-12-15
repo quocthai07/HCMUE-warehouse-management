@@ -167,7 +167,7 @@ export default function StockRequestList({
                           ) : (
                             <a
                               className="btn btn-secondary doc-small-btn"
-                              href={'#server/' + req.issueId}
+                              href={'#issues/' + req.issueId}
                             >
                               {issueCode}
                             </a>
