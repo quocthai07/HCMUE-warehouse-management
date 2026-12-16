@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { listRequests } from './requestApi.js'
 import { REQUEST_ROLE_LABELS, documentId } from './requestFormat.js'
+import PageHeader from '../../PageHeader.jsx'
+import ClerkRequests from './ClerkRequests.jsx'
 import CreateStockRequestForm from './CreateStockRequestForm.jsx'
 import StockRequestDetail from './StockRequestDetail.jsx'
 import StockRequestList from './StockRequestList.jsx'
@@ -15,12 +17,15 @@ export default function ServerRequests({ role, mode, navigate, onOpenIssue, onCr
   const [reload, setReload] = useState(0)
 
   const hasRole = Object.hasOwn(REQUEST_ROLE_LABELS, role)
-  const creating = mode === 'new' && role === 'REQUESTER'
+  const clerk = role === 'CLERK'
+  // Thủ kho "lập hộ" chỉ có giao diện: API chỉ nhận đề nghị do chính người yêu cầu gửi.
+  const creating = mode === 'new' && (role === 'REQUESTER' || clerk)
   const selectedId =
     /^[1-9]\d{0,18}$/.test(mode ?? '') && BigInt(mode) <= 9223372036854775807n
       ? mode
       : null
-  const shouldFetchList = hasRole && !creating && !selectedId
+  // Thủ kho xem danh sách và chi tiết cùng một màn hình nên luôn cần danh sách.
+  const shouldFetchList = hasRole && !creating && (clerk || !selectedId)
   const listKey = shouldFetchList ? `${role}:${reload}` : null
   const loading = shouldFetchList && loadedKey !== listKey
 
@@ -67,14 +72,27 @@ export default function ServerRequests({ role, mode, navigate, onOpenIssue, onCr
         </p>
       )}
 
+      {!creating && !clerk && <PageHeader title="Đề nghị cấp quà" note="Lập, tra cứu và xét duyệt đề nghị cấp quà." />}
       {creating ? (
         <CreateStockRequestForm
+          proxy={clerk}
           onCancel={() => goTo('')}
           onCreated={created => {
             const newId = documentId(created.code, 'DX')
             setCreatedNotice(`Đã lập đề xuất ${created.code} ở trạng thái Chờ duyệt.`)
             goTo(newId)
           }}
+        />
+      ) : clerk ? (
+        <ClerkRequests
+          requests={requests}
+          loading={loading}
+          error={error}
+          selectedId={selectedId}
+          onSelect={goTo}
+          onCreate={() => goTo('new')}
+          onCreateIssue={onCreateIssue}
+          onOpenIssue={onOpenIssue}
         />
       ) : selectedId ? (
         <StockRequestDetail

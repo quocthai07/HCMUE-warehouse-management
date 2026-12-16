@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import Icon from '../../Icon.jsx'
+import PageHeader from '../../PageHeader.jsx'
 import { formatTime } from '../requests/requestFormat.js'
 import { RECEIPT_STATUS_LABELS, approveReceipt, getReceipt, rejectReceipt } from './receiptApi.js'
 
@@ -36,11 +38,14 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
     }
   }
 
+  const back = <button type="button" className="btn btn-secondary" onClick={onBack}><Icon name="back" size={18} />Quay lại</button>
   if (!receipt) {
-    return <section className="panel request-panel">
-      {busy ? <p role="status">Đang tải phiếu nhập…</p> : <p className="error-banner" role="alert">{error}</p>}
-      <button type="button" className="btn btn-secondary" onClick={onBack}>Quay lại danh sách</button>
-    </section>
+    return <>
+      <PageHeader title="Phiếu nhập kho" note="BM04">{back}</PageHeader>
+      <section className="panel request-panel">
+        {busy ? <p role="status">Đang tải phiếu nhập…</p> : <p className="error-banner" role="alert">{error}</p>}
+      </section>
+    </>
   }
 
   const canReview = role === 'MANAGER' && receipt.status === 'PENDING'
@@ -54,23 +59,22 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
     ...(receipt.rejectionReason ? [['Lý do từ chối', receipt.rejectionReason]] : []),
   ]
 
-  return <section className="panel request-panel">
-    <header className="panel-heading">
-      <div className="page-actions">
-        <h2>Phiếu nhập {receipt.code}</h2>
-        <span role="status" className={'badge ' + receipt.status.toLowerCase()}>{RECEIPT_STATUS_LABELS[receipt.status]}</span>
-      </div>
-      <div className="page-actions">
-        <button type="button" className="btn btn-secondary" disabled={busy} onClick={onBack}>Danh sách</button>
+  return <>
+    <PageHeader title={'Phiếu nhập ' + receipt.code} note={'BM04 · ' + receipt.supplierName}>
+        {back}
         {canReview && <>
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setRejecting(value => !value)}>Từ chối</button>
           <button type="button" className="btn btn-primary" disabled={busy}
             onClick={() => act(() => approveReceipt(receipt.id), r => `Đã duyệt ${r.code}. Tồn kho đã cộng số hàng đạt chuẩn.`)}>Duyệt nhập kho</button>
         </>}
-      </div>
-    </header>
+    </PageHeader>
+    <section className="panel request-panel">
+    <div className="panel-heading">
+      <h2>Thông tin phiếu nhập</h2>
+      <span role="status" className={'badge ' + receipt.status.toLowerCase()}>{RECEIPT_STATUS_LABELS[receipt.status]}</span>
+    </div>
 
-    {notice && <p className="doc-info-note" role="status">{notice}</p>}
+    {notice && <p className="notice success" role="status">{notice}</p>}
     {error && <p className="error-banner" role="alert">{error}</p>}
     {rejecting && <form className="request-filters" onSubmit={event => {
       event.preventDefault()
@@ -104,4 +108,5 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
       </table>
     </div>
   </section>
+  </>
 }
