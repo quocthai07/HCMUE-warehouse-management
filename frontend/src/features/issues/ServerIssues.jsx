@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import { getRequest, listRequests } from '../requests/requestApi.js'
 import { ISSUE_STATUS_LABELS, documentId } from './issueFormat.js'
@@ -93,7 +94,9 @@ function IssueBoard({ role, navigate }) {
   }
 
   return <div className="document-page">
-    <PageHeader title="Xuất hàng" note="Danh sách phiếu xuất và trạng thái bàn giao" />
+    <PageHeader title="Xuất hàng" note="Danh sách phiếu xuất và trạng thái bàn giao">
+      {role === 'MANAGER' && <button type="button" className="btn btn-primary" onClick={() => navigate('issues', 'new')}><Icon name="plus" size={18} />Tạo phiếu xuất</button>}
+    </PageHeader>
     <section className="panel">
       <h2>Bộ lọc</h2>
       <form className="filter-bar" onSubmit={applyFilters}>

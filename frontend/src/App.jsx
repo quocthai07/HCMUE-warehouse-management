@@ -12,6 +12,10 @@ import ServerReceipts from './features/receipts/ServerReceipts.jsx'
 import ServerRequests from './features/requests/ServerRequests.jsx'
 import Stocktake from './features/stocktake/Stocktake.jsx'
 import ChangePassword from './ChangePassword.jsx'
+import { Permissions, Users } from './features/admin/AdminPages.jsx'
+import ManagerOverview from './features/admin/ManagerOverview.jsx'
+import PricedDocumentForm from './features/admin/PricedDocumentForm.jsx'
+import Suppliers from './features/admin/Suppliers.jsx'
 import { listRequests } from './features/requests/requestApi.js'
 import { REQUEST_STATUS_LABELS } from './features/requests/requestFormat.js'
 import './documents.css'
@@ -29,8 +33,14 @@ const pages = {
   receipts: { label: 'Nhập hàng', icon: 'download', roles: STAFF },
   issues: { label: 'Xuất hàng', icon: 'upload', roles: STAFF },
   stocktake: { label: 'Kiểm kê', icon: 'shield', roles: ['CLERK'] },
+  suppliers: { label: 'Nhà cung cấp', icon: 'warehouse', roles: ['MANAGER'] },
+  users: { label: 'Người dùng', icon: 'users', roles: ['MANAGER'], account: true },
+  permissions: { label: 'Cấp quyền', icon: 'shield', roles: ['MANAGER'], account: true },
   password: { label: 'Đổi mật khẩu', icon: 'lock', roles: ALL, account: true },
 }
+
+// Thứ tự menu của quản lý theo bản thiết kế; các trang duyệt đề nghị và danh mục giữ lại phía sau.
+const MANAGER_ORDER = ['dashboard', 'receipts', 'issues', 'suppliers', 'requests', 'catalog', 'inventory']
 
 function readRoute() {
   const [page, mode] = window.location.hash.slice(1).split('/')
@@ -172,13 +182,18 @@ function Workspace({ user, onLogout }) {
           </div>
         </header>
         <main id="main-content" className="workspace-content" tabIndex={-1}>
-          {page === 'dashboard' ? (user.role === 'CLERK' ? <ClerkOverview navigate={navigate} /> : <Overview user={user} navigate={navigate} />)
+          {page === 'dashboard' ? (user.role === 'CLERK' ? <ClerkOverview navigate={navigate} /> : user.role === 'MANAGER' ? <ManagerOverview navigate={navigate} /> : <Overview user={user} navigate={navigate} />)
+            : user.role === 'MANAGER' && route.mode === 'new' && (page === 'receipts' || page === 'issues')
+              ? <PricedDocumentForm key={page} type={page.slice(0, -1)} user={user} onBack={() => navigate(page)} />
             : page === 'catalog' || page === 'inventory' ? <InventoryPage key={page + (route.mode || '')} view={page} role={user.role} navigate={navigate}
               initialSearch={route.mode?.startsWith('sku-') ? route.mode.slice(4) : ''} lowOnly={route.mode === 'low'} />
             : page === 'requests' ? <ServerRequests role={user.role} mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('issues', String(issueId))} onCreateIssue={request => navigate('issues', 'from-' + request.id)} />
             : page === 'receipts' ? <ServerReceipts role={user.role} mode={route.mode} navigate={navigate} />
             : page === 'stocktake' ? <Stocktake mode={route.mode} navigate={navigate} />
-            : page === 'password' ? <ChangePassword />
+            : page === 'password' ? <ChangePassword user={user} />
+            : page === 'suppliers' ? <Suppliers />
+            : page === 'users' ? <Users user={user} navigate={navigate} />
+            : page === 'permissions' ? <Permissions />
             : <ServerIssues role={user.role} mode={route.mode} navigate={navigate} />}
         </main>
       </div>
@@ -193,6 +208,7 @@ function Sidebar({ role, current, expanded, onClose, onLogout, signingOut }) {
     if (expanded) document.querySelector('.brand .mobile-menu')?.focus()
   }, [expanded])
   const links = Object.entries(pages).filter(([, item]) => item.roles.includes(role))
+  if (role === 'MANAGER') links.sort(([a], [b]) => (MANAGER_ORDER.indexOf(a) + 1 || 99) - (MANAGER_ORDER.indexOf(b) + 1 || 99))
   const group = (title, items) => <div className="nav-group">
     <span className="nav-group-title">{title}</span>
     {items.map(([id, item]) => <a key={id} href={'#' + id} onClick={onClose} className={'nav-link' + (current === id ? ' nav-active' : '')} aria-current={current === id ? 'page' : undefined}>
@@ -209,7 +225,7 @@ function Sidebar({ role, current, expanded, onClose, onLogout, signingOut }) {
       </div>
       <nav aria-label="Điều hướng kho">
         {group('Nghiệp vụ kho', links.filter(([, item]) => !item.account))}
-        {group('Tài khoản', links.filter(([, item]) => item.account))}
+        {group(role === 'MANAGER' ? 'Quản trị' : 'Tài khoản', links.filter(([, item]) => item.account))}
       </nav>
       <div className="campus" />
       <div className="sidebar-foot">

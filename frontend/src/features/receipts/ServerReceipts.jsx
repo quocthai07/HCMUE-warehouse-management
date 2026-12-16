@@ -57,7 +57,7 @@ export default function ServerReceipts({ role, mode, navigate }) {
 
   return <div className="document-page">
     <PageHeader title="Nhập hàng" note="Theo dõi kết quả kiểm nhận và trạng thái chứng từ">
-      {role === 'CLERK' && <button type="button" className="btn btn-primary" onClick={() => navigate('receipts', 'new')}><Icon name="plus" size={18} />Tạo phiếu nhập</button>}
+      {(role === 'CLERK' || role === 'MANAGER') && <button type="button" className="btn btn-primary" onClick={() => navigate('receipts', 'new')}><Icon name="plus" size={18} />Tạo phiếu nhập</button>}
     </PageHeader>
 
     <section className="panel">

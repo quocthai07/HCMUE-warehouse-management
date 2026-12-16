@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { STATUS_LABELS, isLow, today, visibleDocuments } from './warehouse.js'
 import Icon from './Icon.jsx'
 import Modal from './Modal.jsx'
+import { Plot } from './features/admin/ManagerOverview.jsx'
 import './dashboard.css'
 
 const docs = {
@@ -126,36 +127,3 @@ function Activity({ state, navigate }) {
   </div>
 }
 
-function Plot({ series }) {
-  const steps = series.length - 1
-  const max = Math.max(4, ...series.flatMap(row => [row.receipt, row.issue]))
-  const scale = 10 ** Math.max(0, Math.floor(Math.log10(max / 4)))
-  const ceiling = 4 * scale * Math.ceil(max / (4 * scale))
-  const x = i => 600 * i / steps
-  const y = value => 180 * (1 - value / ceiling)
-  function line(key) {
-    return series.map((row, i) => i === 0 ? 'M0 ' + y(row[key]) :
-      'C' + x(i - .6) + ' ' + y(series[i - 1][key]) + ' ' + x(i - .4) + ' ' + y(row[key]) + ' ' + x(i) + ' ' + y(row[key])).join(' ')
-  }
-  return <div className="plot">
-    <div className="axis">{[4,3,2,1,0].map(n => <span key={n}>{fmt(ceiling * n / 4)}</span>)}</div>
-    <div className="graph">
-      <svg viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden="true">
-        {[0,45,90,135,180].map(n => <path key={n} d={'M0 ' + n + 'H600'} stroke="#dce3ef" strokeDasharray="4 4"/>)}
-        {['receipt','issue'].map(key => <g key={key} color={key === 'issue' ? '#10b79b' : 'var(--primary)'}>
-          <defs><linearGradient id={key} x2="0" y2="1"><stop stopColor="currentColor" stopOpacity=".22"/><stop offset="1" stopColor="currentColor" stopOpacity=".01"/></linearGradient></defs>
-          <path d={line(key) + 'V180H0Z'} fill={'url(#' + key + ')'}/>
-          <path d={line(key)} stroke="currentColor" strokeWidth="3" vectorEffect="non-scaling-stroke" fill="none"/>
-        </g>)}
-      </svg>
-      {series.map(({ date, issue, receipt }, i) => <div key={date} className={'point' + (steps > 6 ? ' compact' : '')}
-        style={{left: i / steps * 100 + '%', width: 100 / steps + '%'}} tabIndex={0} role="img"
-        aria-label={shortDate(date) + ', nhập ' + fmt(receipt) + ', xuất ' + fmt(issue)}>
-        <i style={{ bottom: receipt / ceiling * 100 + '%' }}/><i style={{ bottom: issue / ceiling * 100 + '%' }}/>
-        {(steps === 6 || [0,1,2,3,4].some(part => Math.round(part * steps / 4) === i)) &&
-          <span className="tick">{shortDate(date).slice(0,5)}</span>}
-        <span className={'tip' + (i >= steps / 2 ? ' right' : '')}>{shortDate(date)}<br/>Nhập kho · {fmt(receipt)}<br/>Xuất kho · {fmt(issue)}</span>
-      </div>)}
-    </div>
-  </div>
-}
