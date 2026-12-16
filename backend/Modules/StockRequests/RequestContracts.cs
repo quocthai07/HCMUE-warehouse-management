@@ -33,4 +33,8 @@ public record StockRequestDto(
     DateTimeOffset? ReviewedAt,
     string? RejectionReason,
     long? IssueId,
-    List<StockRequestLineDto> Lines);
+    List<StockRequestLineDto> Lines,
+    string? IssueStatus = null,
+    DateTimeOffset? IssueCreatedAt = null,
+    DateTimeOffset? IssueApprovedAt = null,
+    DateTimeOffset? IssueCompletedAt = null);
