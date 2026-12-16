@@ -78,16 +78,16 @@ test('MANAGER nhận thông báo BM02/BM03/BM04/tồn thấp và đúng mốc th
     lowStockEpisodes: { 'GIFT-01': 1 },
   })
   const keys = alerts.map(a => a.key)
-  assert.ok(keys.includes('req-1-PENDING'))
-  assert.ok(keys.includes('issue-21-PENDING'))
-  assert.ok(keys.includes('issue-22-COMPLETED'))
-  assert.ok(keys.includes('receipt-31-PENDING'))
+  assert.ok(keys.some(k => k.startsWith('req-1-PENDING-')))
+  assert.ok(keys.some(k => k.startsWith('issue-21-PENDING-')))
+  assert.ok(keys.some(k => k.startsWith('issue-22-COMPLETED-')))
+  assert.ok(keys.some(k => k.startsWith('receipt-31-PENDING-')))
   assert.ok(keys.includes('low-GIFT-01-ep1'))
-  assert.ok(!keys.includes('issue-23-READY'))
-  assert.ok(!keys.includes('receipt-32-APPROVED'))
+  assert.ok(!keys.some(k => k.startsWith('issue-23-READY-')))
+  assert.ok(!keys.some(k => k.startsWith('receipt-32-APPROVED-')))
 
   // Mục 2.5: BM03 COMPLETED phải dùng issueCompletedAt (15:00), không dùng reviewedAt (09:00).
-  const completedIssue = alerts.find(a => a.key === 'issue-22-COMPLETED')
+  const completedIssue = alerts.find(a => a.key.startsWith('issue-22-COMPLETED-'))
   assert.equal(completedIssue.at, Date.parse('2026-12-16T15:00:00Z'))
 })
 
@@ -101,18 +101,18 @@ test('CLERK nhận thông báo BM02 chờ lập phiếu, BM03 READY (đúng appr
     lowStockEpisodes: { 'GIFT-01': 1 },
   })
   const keys = alerts.map(a => a.key)
-  assert.ok(keys.includes('req-2-APPROVED'))
-  assert.ok(keys.includes('req-6-APPROVED'))
-  assert.ok(keys.includes('issue-23-READY'))
-  assert.ok(keys.includes('receipt-32-APPROVED'))
-  assert.ok(keys.includes('receipt-33-REJECTED'))
+  assert.ok(keys.some(k => k.startsWith('req-2-APPROVED-')))
+  assert.ok(keys.some(k => k.startsWith('req-6-APPROVED-')))
+  assert.ok(keys.some(k => k.startsWith('issue-23-READY-')))
+  assert.ok(keys.some(k => k.startsWith('receipt-32-APPROVED-')))
+  assert.ok(keys.some(k => k.startsWith('receipt-33-REJECTED-')))
   assert.ok(keys.includes('low-GIFT-01-ep1'))
-  assert.ok(!keys.includes('req-1-PENDING'))
-  assert.ok(!keys.includes('req-3-APPROVED'))
-  assert.ok(!keys.includes('issue-21-PENDING'))
-  assert.ok(!keys.includes('receipt-31-PENDING'))
+  assert.ok(!keys.some(k => k.startsWith('req-1-PENDING-')))
+  assert.ok(!keys.some(k => k.startsWith('req-3-APPROVED-')))
+  assert.ok(!keys.some(k => k.startsWith('issue-21-PENDING-')))
+  assert.ok(!keys.some(k => k.startsWith('receipt-31-PENDING-')))
 
-  const readyIssue = alerts.find(a => a.key === 'issue-23-READY')
+  const readyIssue = alerts.find(a => a.key.startsWith('issue-23-READY-'))
   assert.equal(readyIssue.at, Date.parse('2026-12-16T10:20:00Z'))
 })
 
@@ -124,17 +124,32 @@ test('REQUESTER nhận thông báo chuyển trạng thái và đúng mốc thờ
     requests: sampleRequests,
     receipts: sampleReceipts,
   })
-  assert.deepEqual(
-    alerts.map(a => a.key).sort(),
-    [
-      'req-2-APPROVED-waiting',
-      'req-3-APPROVED-issued-21',
-      'req-4-REJECTED',
-      'req-5-COMPLETED',
-    ].sort()
-  )
-  assert.equal(alerts.find(a => a.key === 'req-3-APPROVED-issued-21').at, Date.parse('2026-12-16T10:00:00Z'))
-  assert.equal(alerts.find(a => a.key === 'req-5-COMPLETED').at, Date.parse('2026-12-16T15:00:00Z'))
+  const keys = alerts.map(a => a.key)
+  assert.equal(keys.length, 4)
+  assert.ok(keys.some(k => k.startsWith('req-2-APPROVED-waiting-')))
+  assert.ok(keys.some(k => k.startsWith('req-3-APPROVED-issued-21-')))
+  assert.ok(keys.some(k => k.startsWith('req-4-REJECTED-')))
+  assert.ok(keys.some(k => k.startsWith('req-5-COMPLETED-')))
+  assert.equal(alerts.find(a => a.key.startsWith('req-3-APPROVED-issued-21-')).at, Date.parse('2026-12-16T10:00:00Z'))
+  assert.equal(alerts.find(a => a.key.startsWith('req-5-COMPLETED-')).at, Date.parse('2026-12-16T15:00:00Z'))
+})
+
+test('Reset DB (tạo lại DX-0001 với thời gian mới) vẫn hiện là chưa đọc, không tự nhảy vào lịch sử', () => {
+  const oldRun = buildNotifications({
+    role: 'MANAGER',
+    userId: 3,
+    requests: [{ id: 1, code: 'DX-0001', status: 'PENDING', requesterId: 10, purpose: 'Cũ', receiver: 'Khoa A', createdAt: '2026-12-16T08:00:00Z', issueId: null }],
+  })
+  const seenAfterOldRun = new Set(oldRun.map(a => a.key))
+
+  const newRunAfterDbReset = buildNotifications({
+    role: 'MANAGER',
+    userId: 3,
+    requests: [{ id: 1, code: 'DX-0001', status: 'PENDING', requesterId: 10, purpose: 'Mới', receiver: 'Khoa B', createdAt: '2026-12-16T10:00:00Z', issueId: null }],
+  })
+  assert.notEqual(oldRun[0].key, newRunAfterDbReset[0].key)
+  assert.equal(seenAfterOldRun.has(newRunAfterDbReset[0].key), false)
+  assert.equal(mergeUnreadCache([], newRunAfterDbReset, seenAfterOldRun).length, 1)
 })
 
 test('2.1: mergeUnreadCache giữ lại thông báo chưa đọc khi chứng từ chuyển sang trạng thái tiếp theo', () => {
@@ -231,8 +246,8 @@ test('2.2 & 2.7: REQUESTER chỉ gọi /api/requests; STAFF không gọi N+1 /ap
     cache: { receipts: sampleReceipts },
   })
   assert.deepEqual(urls.sort(), ['/api/inventory', '/api/receipts', '/api/requests'])
-  assert.ok(staffRes.alerts.some(a => a.key === 'receipt-31-PENDING'))
-  assert.ok(staffRes.alerts.some(a => a.key === 'issue-21-PENDING'))
+  assert.ok(staffRes.alerts.some(a => a.key.startsWith('receipt-31-PENDING-')))
+  assert.ok(staffRes.alerts.some(a => a.key.startsWith('issue-21-PENDING-')))
   assert.match(staffRes.warning, /Phiếu nhập kho/)
 })
 

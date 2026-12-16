@@ -240,71 +240,77 @@ export function buildNotifications({
 
   for (const request of requests) {
     if (role === 'MANAGER' && request.status === 'PENDING') {
+      const at = timestampOf(request.createdAt)
       docAlerts.push({
-        key: `req-${request.id}-PENDING`,
+        key: `req-${request.id}-PENDING-${at}`,
         icon: 'request',
         title: request.purpose,
         code: request.code,
         note: `Đề xuất mới chờ duyệt · ${request.receiver}`,
         page: 'requests',
         mode: String(request.id),
-        at: timestampOf(request.createdAt),
+        at,
       })
     } else if (role === 'CLERK' && request.status === 'APPROVED' && request.issueId == null) {
+      const at = timestampOf(request.reviewedAt || request.createdAt)
       docAlerts.push({
-        key: `req-${request.id}-APPROVED`,
+        key: `req-${request.id}-APPROVED-${at}`,
         icon: 'request',
         title: request.purpose,
         code: request.code,
         note: `Đề xuất đã duyệt, chờ lập phiếu xuất · ${request.receiver}`,
         page: 'requests',
         mode: String(request.id),
-        at: timestampOf(request.reviewedAt || request.createdAt),
+        at,
       })
     } else if (role === 'REQUESTER' && request.requesterId === userId && request.status !== 'PENDING') {
       if (request.status === 'APPROVED' && request.issueId == null) {
+        const at = timestampOf(request.reviewedAt || request.createdAt)
         docAlerts.push({
-          key: `req-${request.id}-APPROVED-waiting`,
+          key: `req-${request.id}-APPROVED-waiting-${at}`,
           icon: 'request',
           title: request.purpose,
           code: request.code,
           note: `Đề xuất đã được duyệt · chờ thủ kho lập phiếu xuất`,
           page: 'requests',
           mode: String(request.id),
-          at: timestampOf(request.reviewedAt || request.createdAt),
+          at,
         })
       } else if (request.status === 'APPROVED' && request.issueId != null) {
+        const at = timestampOf(request.issueCreatedAt || request.reviewedAt || request.createdAt)
         docAlerts.push({
-          key: `req-${request.id}-APPROVED-issued-${request.issueId}`,
+          key: `req-${request.id}-APPROVED-issued-${request.issueId}-${at}`,
           icon: 'outbound',
           title: request.purpose,
           code: request.code,
           note: `Đang chuẩn bị xuất kho (${formatIssueCode(request.issueId)}) · ${request.receiver}`,
           page: 'requests',
           mode: String(request.id),
-          at: timestampOf(request.issueCreatedAt || request.reviewedAt || request.createdAt),
+          at,
         })
       } else if (request.status === 'REJECTED') {
+        const at = timestampOf(request.reviewedAt || request.createdAt)
         docAlerts.push({
-          key: `req-${request.id}-REJECTED`,
+          key: `req-${request.id}-REJECTED-${at}`,
           icon: 'request',
           title: request.purpose,
           code: request.code,
           note: `Đề xuất bị từ chối${request.rejectionReason ? ' · ' + request.rejectionReason : ''}`,
           page: 'requests',
           mode: String(request.id),
-          at: timestampOf(request.reviewedAt || request.createdAt),
+          at,
         })
       } else if (request.status === 'COMPLETED') {
+        const at = timestampOf(request.issueCompletedAt || request.reviewedAt || request.createdAt)
         docAlerts.push({
-          key: `req-${request.id}-COMPLETED`,
+          key: `req-${request.id}-COMPLETED-${at}`,
           icon: 'request',
           title: request.purpose,
           code: request.code,
           note: `Đề xuất đã bàn giao hoàn tất · ${request.receiver}`,
           page: 'requests',
           mode: String(request.id),
-          at: timestampOf(request.issueCompletedAt || request.reviewedAt || request.createdAt),
+          at,
         })
       }
     }
@@ -335,74 +341,80 @@ export function buildNotifications({
       const issueCode = issue.code || formatIssueCode(issue.id)
 
       if (role === 'MANAGER' && issue.status === 'PENDING') {
+        const at = timestampOf(issue.createdAt || request?.issueCreatedAt || request?.reviewedAt)
         docAlerts.push({
-          key: `issue-${issue.id}-PENDING`,
+          key: `issue-${issue.id}-PENDING-${at}`,
           icon: 'outbound',
           title: request?.purpose || 'Phiếu xuất kho',
           code: issueCode,
           note: `Phiếu xuất mới chờ duyệt · ${request?.receiver || issue.receiver || ''}`.replace(/ · $/, ''),
           page: 'issues',
           mode: String(issue.id),
-          at: timestampOf(issue.createdAt || request?.issueCreatedAt || request?.reviewedAt),
+          at,
         })
       } else if (role === 'CLERK' && issue.status === 'READY') {
+        const at = timestampOf(issue.approvedAt || request?.issueApprovedAt || issue.createdAt)
         docAlerts.push({
-          key: `issue-${issue.id}-READY`,
+          key: `issue-${issue.id}-READY-${at}`,
           icon: 'outbound',
           title: request?.purpose || 'Phiếu xuất kho',
           code: issueCode,
           note: `Phiếu xuất đã duyệt, sẵn sàng bàn giao · ${request?.receiver || issue.receiver || ''}`.replace(/ · $/, ''),
           page: 'issues',
           mode: String(issue.id),
-          at: timestampOf(issue.approvedAt || request?.issueApprovedAt || issue.createdAt),
+          at,
         })
       } else if (role === 'MANAGER' && issue.status === 'COMPLETED') {
+        const at = timestampOf(issue.completedAt || request?.issueCompletedAt || request?.reviewedAt || request?.createdAt)
         docAlerts.push({
-          key: `issue-${issue.id}-COMPLETED`,
+          key: `issue-${issue.id}-COMPLETED-${at}`,
           icon: 'outbound',
           title: request?.purpose || 'Phiếu xuất kho',
           code: issueCode,
           note: `Phiếu xuất đã bàn giao hoàn tất · ${request?.receiver || issue.receiver || ''}`.replace(/ · $/, ''),
           page: 'issues',
           mode: String(issue.id),
-          at: timestampOf(issue.completedAt || request?.issueCompletedAt || request?.reviewedAt || request?.createdAt),
+          at,
         })
       }
     }
 
     for (const receipt of receipts) {
       if (role === 'MANAGER' && receipt.status === 'PENDING') {
+        const at = timestampOf(receipt.createdAt)
         docAlerts.push({
-          key: `receipt-${receipt.id}-PENDING`,
+          key: `receipt-${receipt.id}-PENDING-${at}`,
           icon: 'inbox',
           title: receipt.supplier || 'Phiếu nhập kho',
           code: receipt.code,
           note: `Phiếu nhập mới chờ duyệt · ${receipt.deliveryDocNo || `${receipt.lines?.length ?? 0} dòng`}`,
           page: 'receipts',
           mode: String(receipt.id),
-          at: timestampOf(receipt.createdAt),
+          at,
         })
       } else if (role === 'CLERK' && receipt.status === 'APPROVED') {
+        const at = timestampOf(receipt.reviewedAt || receipt.createdAt)
         docAlerts.push({
-          key: `receipt-${receipt.id}-APPROVED`,
+          key: `receipt-${receipt.id}-APPROVED-${at}`,
           icon: 'inbox',
           title: receipt.supplier || 'Phiếu nhập kho',
           code: receipt.code,
           note: `Phiếu nhập đã được duyệt cộng tồn · ${receipt.deliveryDocNo || `${receipt.lines?.length ?? 0} dòng`}`,
           page: 'receipts',
           mode: String(receipt.id),
-          at: timestampOf(receipt.reviewedAt || receipt.createdAt),
+          at,
         })
       } else if (role === 'CLERK' && receipt.status === 'REJECTED') {
+        const at = timestampOf(receipt.reviewedAt || receipt.createdAt)
         docAlerts.push({
-          key: `receipt-${receipt.id}-REJECTED`,
+          key: `receipt-${receipt.id}-REJECTED-${at}`,
           icon: 'inbox',
           title: receipt.supplier || 'Phiếu nhập kho',
           code: receipt.code,
           note: `Phiếu nhập bị từ chối${receipt.rejectionReason ? ' · ' + receipt.rejectionReason : ''}`,
           page: 'receipts',
           mode: String(receipt.id),
-          at: timestampOf(receipt.reviewedAt || receipt.createdAt),
+          at,
         })
       }
     }
