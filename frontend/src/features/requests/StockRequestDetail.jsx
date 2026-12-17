@@ -7,6 +7,7 @@ import {
   lineProblems,
 } from './requestFormat.js'
 import RequestError from './RequestError.jsx'
+import { RequesterDetail } from './RequesterRequests.jsx'
 import './requests.css'
 
 export default function StockRequestDetail({
@@ -19,6 +20,7 @@ export default function StockRequestDetail({
   onBack,
   onOpenIssue,
   onCreateIssue,
+  onCreate,
 }) {
   const [request, setRequest] = useState(null)
   const [error, setError] = useState(null)
@@ -154,6 +156,8 @@ export default function StockRequestDetail({
       </section>
     )
   }
+
+  if (role === 'REQUESTER') return <RequesterDetail request={request} onBack={onBack} onCreate={onCreate} />
 
   const problems = lineProblems(error)
   const hasShortages = Object.keys(problems).length > 0

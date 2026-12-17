@@ -1,39 +1,46 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ROLE_LABELS, SESSION_EXPIRED_EVENT, clearSession, currentUser, getToken, logout, readInventory } from './api.js'
 import Icon from './Icon.jsx'
 import InventoryPage from './InventoryPage.jsx'
 import LoginPage from './LoginPage.jsx'
 import Modal from './Modal.jsx'
+import { alertKeys, countUnseen, markSeen, pickAlerts } from './alerts.js'
 import Overview from './Overview.jsx'
+import ClerkOverview from './ClerkOverview.jsx'
 import ServerIssues from './features/issues/ServerIssues.jsx'
 import ServerReceipts from './features/receipts/ServerReceipts.jsx'
 import ServerRequests from './features/requests/ServerRequests.jsx'
+import Stocktake from './features/stocktake/Stocktake.jsx'
+import ChangePassword from './ChangePassword.jsx'
+import { Permissions, Users } from './features/admin/AdminPages.jsx'
+import ManagerOverview from './features/admin/ManagerOverview.jsx'
+import PricedDocumentForm from './features/admin/PricedDocumentForm.jsx'
+import Suppliers from './features/admin/Suppliers.jsx'
 import { listRequests } from './features/requests/requestApi.js'
 import { REQUEST_STATUS_LABELS } from './features/requests/requestFormat.js'
-import {
-  buildReadHistory,
-  fetchNotifications,
-  notificationStorageKeys,
-  readAlertHistory,
-  readSeenKeys,
-  readUnreadCache,
-  saveAlertHistory,
-  saveSeenKeys,
-  saveUnreadCache,
-} from './notifications.js'
 import './documents.css'
 import './session.css'
 
 const STAFF = ['CLERK', 'MANAGER']
 const ALL = ['REQUESTER', ...STAFF]
 // Menu theo vai trò. Máy chủ vẫn kiểm tra quyền ở từng API.
+// Mỗi trang tự vẽ tiêu đề (PageHeader) vì tiêu đề và nút thao tác đổi theo từng màn hình.
 const pages = {
-  dashboard: { label: 'Tổng quan', icon: 'dashboard', roles: ALL, description: '' },
-  inventory: { label: 'Tồn kho', icon: 'box', roles: ALL, description: 'Tra cứu tồn thực tế, lượng giữ chỗ và tồn khả dụng của từng mặt hàng.' },
-  requests: { label: 'Đề xuất cấp quà', icon: 'request', roles: ALL, description: 'Lập, tra cứu và xét duyệt đề xuất cấp quà.' },
-  issues: { label: 'Xuất hàng', icon: 'outbound', roles: STAFF, description: 'Lập, duyệt và bàn giao phiếu xuất kho.' },
-  receipts: { label: 'Nhập kho', icon: 'inbox', roles: STAFF, description: 'Đối chiếu chứng từ giao hàng, cách ly hàng lỗi và duyệt cộng tồn hàng đạt chuẩn.' },
+  dashboard: { label: 'Tổng quan', icon: 'dashboard', roles: ALL },
+  catalog: { label: 'Danh mục quà', icon: 'grid', roles: STAFF },
+  inventory: { label: 'Tra cứu tồn kho', icon: 'search', roles: ALL },
+  requests: { label: 'Đề nghị cấp quà', icon: 'request', roles: ALL },
+  receipts: { label: 'Nhập hàng', icon: 'download', roles: STAFF },
+  issues: { label: 'Xuất hàng', icon: 'upload', roles: STAFF },
+  stocktake: { label: 'Kiểm kê', icon: 'shield', roles: ['CLERK'] },
+  suppliers: { label: 'Nhà cung cấp', icon: 'warehouse', roles: ['MANAGER'] },
+  users: { label: 'Người dùng', icon: 'users', roles: ['MANAGER'], account: true },
+  permissions: { label: 'Cấp quyền', icon: 'shield', roles: ['MANAGER'], account: true },
+  password: { label: 'Đổi mật khẩu', icon: 'lock', roles: ALL, account: true },
 }
+
+// Thứ tự menu của quản lý theo bản thiết kế; các trang duyệt đề nghị và danh mục giữ lại phía sau.
+const MANAGER_ORDER = ['dashboard', 'receipts', 'issues', 'suppliers', 'requests', 'catalog', 'inventory']
 
 function readRoute() {
   const [page, mode] = window.location.hash.slice(1).split('/')
@@ -86,131 +93,9 @@ function Workspace({ user, onLogout }) {
   const [dialog, setDialog] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
-  const [alerts, setAlerts] = useState({ items: [], loading: true, error: '', warning: '' })
-  const [seenKeys, setSeenKeys] = useState(() => readSeenKeys(user.id))
-  const [alertHistory, setAlertHistory] = useState(() => readAlertHistory(user.id))
-  const [unreadCache, setUnreadCache] = useState(() => readUnreadCache(user.id))
-  const sourceCacheRef = useRef({})
-  const triggerRefreshRef = useRef(null)
-  const prevRouteRef = useRef(`${route.page}/${route.mode ?? ''}`)
+  const [unseen, setUnseen] = useState(0)
   const page = pages[route.page].roles.includes(user.role) ? route.page : 'dashboard'
   const info = pages[page]
-
-  // Một vòng tải duy nhất trong phạm vi từng effect (an toàn với React StrictMode);
-  // setTimeout 10s chỉ đặt sau khi lần tải trước kết thúc.
-  useEffect(() => {
-    const unmountController = new AbortController()
-    let timer = null
-    let inFlight = false
-    let queued = false
-
-    const scheduleNext = () => {
-      if (timer !== null) window.clearTimeout(timer)
-      if (unmountController.signal.aborted) return
-      timer = window.setTimeout(() => {
-        if (document.visibilityState === 'visible') run()
-        else scheduleNext()
-      }, 10000)
-    }
-
-    const run = async () => {
-      if (unmountController.signal.aborted) return
-      if (inFlight) {
-        queued = true
-        return
-      }
-      if (timer !== null) {
-        window.clearTimeout(timer)
-        timer = null
-      }
-      inFlight = true
-      try {
-        const signal = AbortSignal.any([unmountController.signal, AbortSignal.timeout(20000)])
-        const { alerts: freshAlerts, nextCache, warning, inventoryLoaded } = await fetchNotifications({
-          role: user.role,
-          userId: user.id,
-          signal,
-          cache: sourceCacheRef.current,
-        })
-        if (unmountController.signal.aborted) return
-        sourceCacheRef.current = nextCache
-        const latestSeen = readSeenKeys(user.id)
-        const mergedUnread = saveUnreadCache(user.id, freshAlerts, latestSeen, { inventoryLoaded })
-        setSeenKeys(latestSeen)
-        setUnreadCache(mergedUnread)
-        setAlerts({ items: freshAlerts, loading: false, error: '', warning })
-      } catch (err) {
-        if (unmountController.signal.aborted) return
-        const message = err?.name === 'TimeoutError'
-          ? 'Quá thời gian tải thông báo. Hệ thống sẽ tự thử lại.'
-          : (err?.message || 'Không thể tải thông báo.')
-        setAlerts(prev => ({ ...prev, loading: false, error: message }))
-      } finally {
-        inFlight = false
-        if (!unmountController.signal.aborted) {
-          if (queued) {
-            queued = false
-            run()
-          } else {
-            scheduleNext()
-          }
-        }
-      }
-    }
-
-    triggerRefreshRef.current = run
-    run()
-
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') run()
-    }
-    window.addEventListener('focus', run)
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      triggerRefreshRef.current = null
-      unmountController.abort()
-      if (timer !== null) window.clearTimeout(timer)
-      window.removeEventListener('focus', run)
-      document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [user.id, user.role])
-
-  // Chỉ làm mới khi route thực sự thay đổi (bỏ qua lần mount đầu tiên đã tải ở effect chính).
-  useEffect(() => {
-    const current = `${route.page}/${route.mode ?? ''}`
-    if (prevRouteRef.current === current) return
-    prevRouteRef.current = current
-    triggerRefreshRef.current?.()
-  }, [route.page, route.mode])
-
-  // Đồng bộ trạng thái đã đọc và lịch sử giữa nhiều tab cùng tài khoản.
-  useEffect(() => {
-    const keys = notificationStorageKeys(user.id)
-    function syncAlerts(event) {
-      if (event.key === keys.seen || event.key === keys.history || event.key === keys.unread) {
-        setSeenKeys(readSeenKeys(user.id))
-        setAlertHistory(readAlertHistory(user.id))
-        setUnreadCache(readUnreadCache(user.id))
-      }
-    }
-    window.addEventListener('storage', syncAlerts)
-    return () => window.removeEventListener('storage', syncAlerts)
-  }, [user.id])
-
-  const markSeen = useCallback(itemsToMark => {
-    if (!itemsToMark.length) return
-    const activeKeys = alerts.items.map(item => item.key)
-    const nextSeen = saveSeenKeys(user.id, itemsToMark.map(item => item.key), activeKeys)
-    const nextHistory = saveAlertHistory(user.id, itemsToMark)
-    const nextUnread = saveUnreadCache(user.id, alerts.items, nextSeen)
-    setSeenKeys(nextSeen)
-    setAlertHistory(nextHistory)
-    setUnreadCache(nextUnread)
-  }, [alerts.items, user.id])
-
-  const unreadAlerts = unreadCache.filter(item => !seenKeys.has(item.key))
-  const readHistory = buildReadHistory(alerts.items, seenKeys, alertHistory)
-  const unreadCount = unreadAlerts.length
 
   useEffect(() => {
     const updateRoute = () => { setRoute(readRoute()); setExpanded(false); setDialog('') }
@@ -234,6 +119,36 @@ function Workspace({ user, onLogout }) {
     window.scrollTo(0, 0)
   }, [info.label, route.mode])
 
+  // Chấm đỏ trên chuông: tải lại khi chuyển trang (vd. vừa lập đề xuất), khi quay lại thẻ, và mỗi 30 giây
+  // vì ba vai trò thường mở song song ở ba thẻ.
+  useEffect(() => {
+    let controller
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return
+      controller?.abort()
+      controller = new AbortController()
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
+      Promise.all([readInventory(signal), listRequests(signal)])
+        .then(([items, requests]) => {
+          if (!signal.aborted) setUnseen(countUnseen(alertKeys(pickAlerts({ items, requests }, user.role, user.id)), user.id))
+        })
+        .catch(() => {}) // Lỗi mạng sẽ hiện khi người dùng mở danh sách thông báo.
+    }
+    refresh()
+    const timer = setInterval(refresh, 30000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      controller?.abort()
+    }
+  }, [user.role, user.id, route])
+
+  const seeAlerts = useCallback(keys => {
+    markSeen(keys, user.id)
+    setUnseen(0)
+  }, [user.id])
+
   const navigate = useCallback((nextPage, mode) => {
     window.location.hash = nextPage + (mode ? '/' + mode : '')
     setExpanded(false)
@@ -252,7 +167,7 @@ function Workspace({ user, onLogout }) {
         event.preventDefault()
         document.getElementById('main-content')?.focus()
       }}>Đến nội dung chính</a>
-      <Sidebar role={user.role} current={page} expanded={expanded} onClose={() => setExpanded(false)} onLogout={signOut} signingOut={signingOut} />
+      <Sidebar role={user.role} current={page === 'requests' && route.mode === 'new' && user.role === 'REQUESTER' ? 'requests/new' : page} expanded={expanded} onClose={() => setExpanded(false)} onLogout={signOut} signingOut={signingOut} />
       <div className="workspace" inert={expanded}>
         <header className="topbar">
           <button type="button" className="icon-button mobile-menu" aria-label="Mở điều hướng" aria-controls="workspace-navigation" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}><Icon name="menu" /></button>
@@ -260,50 +175,30 @@ function Workspace({ user, onLogout }) {
           <button className="global-search" aria-label="Tìm kiếm nhanh" onClick={() => setDialog('search')}>
             <Icon name="search" size={19} /><span>Tìm kiếm nhanh...</span><kbd>Ctrl K</kbd>
           </button>
-          <button
-            type="button"
-            className={'icon-button bell' + (unreadCount > 0 ? ' unread' : '')}
-            aria-label={unreadCount > 0 ? `Thông báo (${unreadCount} chưa đọc)` : 'Thông báo'}
-            onClick={() => {
-              setDialog('alerts')
-              triggerRefreshRef.current?.()
-            }}
-          >
-            <Icon name="bell" size={22} />
-            {unreadCount > 0 && <span className="bell-badge" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>}
-          </button>
+          <button className={'icon-button bell' + (unseen ? ' unread' : '')} aria-label={unseen ? `Thông báo, ${unseen} mới` : 'Thông báo'} onClick={() => setDialog('alerts')}><Icon name="bell" size={22} /></button>
           <div className="profile profile-static">
             <span className="profile-avatar" aria-hidden="true">{initials}</span>
-            <span className="profile-info">{user.username}<small>{ROLE_LABELS[user.role]} · Kho Trung tâm CS1</small></span>
+            <span className="profile-info">{user.username}<small>{ROLE_LABELS[user.role]}</small></span>
           </div>
         </header>
         <main id="main-content" className="workspace-content" tabIndex={-1}>
-          {page !== 'dashboard' && <div className="page-header"><h1>{info.label}</h1><p>{info.description}</p></div>}
-          {page === 'dashboard' ? <Overview user={user} navigate={navigate} />
-            : page === 'inventory' ? <InventoryPage key={route.mode || ''} role={user.role} initialSearch={route.mode?.startsWith('sku-') ? route.mode.slice(4) : ''} lowOnly={route.mode === 'low'} />
-            : page === 'requests' ? <ServerRequests role={user.role} mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('issues', String(issueId))} onCreateIssue={request => navigate('issues', 'from-' + request.id)} />
+          {page === 'dashboard' ? (user.role === 'CLERK' ? <ClerkOverview navigate={navigate} /> : user.role === 'MANAGER' ? <ManagerOverview navigate={navigate} /> : <Overview navigate={navigate} />)
+            : user.role === 'MANAGER' && route.mode === 'new' && (page === 'receipts' || page === 'issues')
+              ? <PricedDocumentForm key={page} type={page.slice(0, -1)} user={user} onBack={() => navigate(page)} />
+            : page === 'catalog' || page === 'inventory' ? <InventoryPage key={page + (route.mode || '')} view={page} role={user.role} navigate={navigate}
+              initialSearch={route.mode?.startsWith('sku-') ? route.mode.slice(4) : ''} lowOnly={route.mode === 'low'} />
+            : page === 'requests' ? <ServerRequests role={user.role} username={user.username} mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('issues', String(issueId))} onCreateIssue={request => navigate('issues', 'from-' + request.id)} />
             : page === 'receipts' ? <ServerReceipts role={user.role} mode={route.mode} navigate={navigate} />
+            : page === 'stocktake' ? <Stocktake mode={route.mode} navigate={navigate} />
+            : page === 'password' ? <ChangePassword user={user} />
+            : page === 'suppliers' ? <Suppliers />
+            : page === 'users' ? <Users user={user} navigate={navigate} />
+            : page === 'permissions' ? <Permissions />
             : <ServerIssues role={user.role} mode={route.mode} navigate={navigate} />}
-          <footer className="workspace-footer"><span>HCMUE · Kho quà lưu niệm</span><span>Kho Trung tâm CS1</span></footer>
         </main>
       </div>
-      {dialog === 'search' && <SearchLookup navigate={navigate} onClose={() => setDialog('')} />}
-      {dialog === 'alerts' && (
-        <AlertsModal
-          loading={alerts.loading}
-          error={alerts.error}
-          warning={alerts.warning}
-          unreadAlerts={unreadAlerts}
-          readHistory={readHistory}
-          onMarkAllRead={() => markSeen(unreadAlerts)}
-          onSelectUnread={item => {
-            markSeen([item])
-            navigate(item.page, item.mode)
-          }}
-          onSelectHistory={item => navigate(item.page, item.mode)}
-          onClose={() => setDialog('')}
-        />
-      )}
+      {dialog && <Lookup key={dialog} type={dialog} role={user.role} userId={user.id} navigate={navigate} onClose={() => setDialog('')}
+        onSeen={seeAlerts} />}
     </div>
   )
 }
@@ -313,6 +208,16 @@ function Sidebar({ role, current, expanded, onClose, onLogout, signingOut }) {
     if (expanded) document.querySelector('.brand .mobile-menu')?.focus()
   }, [expanded])
   const links = Object.entries(pages).filter(([, item]) => item.roles.includes(role))
+  // Người yêu cầu có thêm lối tắt "Lập đề nghị" (#requests/new) và gọi danh sách là "Đề nghị của tôi".
+  if (role === 'REQUESTER') links.splice(links.findIndex(([id]) => id === 'requests'), 1,
+    ['requests/new', { label: 'Lập đề nghị', icon: 'upload' }], ['requests', { ...pages.requests, label: 'Đề nghị của tôi' }])
+  if (role === 'MANAGER') links.sort(([a], [b]) => (MANAGER_ORDER.indexOf(a) + 1 || 99) - (MANAGER_ORDER.indexOf(b) + 1 || 99))
+  const group = (title, items) => <div className="nav-group">
+    <span className="nav-group-title">{title}</span>
+    {items.map(([id, item]) => <a key={id} href={'#' + id} onClick={onClose} className={'nav-link' + (current === id ? ' nav-active' : '')} aria-current={current === id ? 'page' : undefined}>
+      <Icon name={item.icon} /><span>{item.label}</span>
+    </a>)}
+  </div>
   return <>
     {expanded && <button className="menu-overlay" aria-label="Đóng điều hướng" onClick={onClose} />}
     <aside id="workspace-navigation" className={'sidebar' + (expanded ? ' sidebar-open' : '')}>
@@ -322,12 +227,8 @@ function Sidebar({ role, current, expanded, onClose, onLogout, signingOut }) {
         <button className="icon-button mobile-menu" aria-label="Đóng menu" onClick={onClose}><Icon name="close" /></button>
       </div>
       <nav aria-label="Điều hướng kho">
-        <div className="nav-group">
-          <span className="nav-group-title">Nghiệp vụ kho</span>
-          {links.map(([id, item]) => <a key={id} href={'#' + id} onClick={onClose} className={'nav-link' + (current === id ? ' nav-active' : '')} aria-current={current === id ? 'page' : undefined}>
-            <Icon name={item.icon} /><span>{item.label}</span>
-          </a>)}
-        </div>
+        {group('Nghiệp vụ kho', links.filter(([, item]) => !item.account))}
+        {group(role === 'MANAGER' ? 'Quản trị' : 'Tài khoản', links.filter(([, item]) => item.account))}
       </nav>
       <div className="campus" />
       <div className="sidebar-foot">
@@ -339,87 +240,12 @@ function Sidebar({ role, current, expanded, onClose, onLogout, signingOut }) {
   </>
 }
 
-const readTimeFormat = new Intl.DateTimeFormat('vi-VN', {
-  hour: '2-digit',
-  minute: '2-digit',
-  day: '2-digit',
-  month: '2-digit',
-  timeZone: 'Asia/Ho_Chi_Minh',
-})
-
-function AlertsModal({ loading, error, warning, unreadAlerts, readHistory, onMarkAllRead, onSelectUnread, onSelectHistory, onClose }) {
-  const [tab, setTab] = useState('unread')
-  const showingHistory = tab === 'history'
-  const list = showingHistory ? readHistory : unreadAlerts
-
-  return <Modal title="Thông báo" onClose={onClose}>
-    <div className="alerts-tabs" role="tablist" aria-label="Phân loại thông báo">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={!showingHistory}
-        className={'alerts-tab' + (!showingHistory ? ' alerts-tab-active' : '')}
-        onClick={() => setTab('unread')}
-      >
-        Chưa đọc
-        {unreadAlerts.length > 0 && <span className="alerts-tab-count">{unreadAlerts.length}</span>}
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={showingHistory}
-        className={'alerts-tab' + (showingHistory ? ' alerts-tab-active' : '')}
-        onClick={() => setTab('history')}
-      >
-        Lịch sử thông báo
-        {readHistory.length > 0 && <span className="alerts-tab-count muted-count">{readHistory.length}</span>}
-      </button>
-    </div>
-
-    {!showingHistory && unreadAlerts.length > 0 && <div className="alerts-toolbar">
-      <button type="button" className="btn btn-secondary alerts-mark-read" onClick={onMarkAllRead}>
-        Đánh dấu tất cả đã đọc
-      </button>
-    </div>}
-
-    {error && <p className="error-banner" role="alert">{error}</p>}
-    {!error && warning && <p className="alerts-warning" role="status">{warning}</p>}
-
-    <div className="lookup-results" role="tabpanel">
-      {loading && !list.length && !error && <p className="empty-state">Đang tải…</p>}
-      {list.map(item => (
-        <button
-          key={item.key}
-          type="button"
-          className={!showingHistory ? 'alert-unread' : undefined}
-          onClick={() => (showingHistory ? onSelectHistory(item) : onSelectUnread(item))}
-        >
-          <Icon name={item.icon} />
-          <span>
-            {item.title}
-            <small>
-              {item.code} · {item.note}
-              {showingHistory && item.readAt > 0 ? ` · Đã đọc ${readTimeFormat.format(new Date(item.readAt))}` : ''}
-            </small>
-          </span>
-          {!showingHistory && <i className="alert-dot" aria-label="Chưa đọc" />}
-          <Icon name="chevron" size={16} />
-        </button>
-      ))}
-      {!loading && !list.length && (
-        <p className="empty-state">
-          {showingHistory ? 'Chưa có thông báo đã đọc.' : 'Không có thông báo mới.'}
-        </p>
-      )}
-    </div>
-  </Modal>
-}
-
-// Tìm nhanh (Ctrl K) dùng dữ liệu tồn kho và BM02 trong phạm vi vai trò.
-function SearchLookup({ navigate, onClose }) {
+// Tìm nhanh (Ctrl K) và Thông báo dùng chung dữ liệu tồn kho và BM02 trong phạm vi vai trò.
+function Lookup({ type, role, userId, navigate, onClose, onSeen }) {
   const [search, setSearch] = useState('')
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
+  const alerts = type === 'alerts'
 
   useEffect(() => {
     const controller = new AbortController()
@@ -430,14 +256,19 @@ function SearchLookup({ navigate, onClose }) {
     return () => controller.abort()
   }, [])
 
+  useEffect(() => {
+    if (alerts && data) onSeen(alertKeys(pickAlerts(data, role, userId)))
+  }, [alerts, data, role, userId, onSeen])
+
   let rows = []
   if (data) {
-    const items = data.items.map(item => ({
-      key: 'sku-' + item.sku, icon: 'box', title: item.name, code: item.sku,
-      note: `${item.category} · khả dụng ${item.available}`,
-      go: () => navigate('inventory', 'sku-' + item.sku),
-    }))
-    const requests = data.requests.map(request => ({
+    const shown = alerts ? pickAlerts(data, role, userId) : data
+    const items = shown.items.map(item => ({
+        key: 'sku-' + item.sku, icon: 'box', title: item.name, code: item.sku,
+        note: alerts ? `Tồn thấp · còn ${item.onHand} ${item.unit}, ngưỡng ${item.minimumStock}` : `${item.category} · khả dụng ${item.available}`,
+        go: () => navigate('inventory', 'sku-' + item.sku),
+      }))
+    const requests = shown.requests.map(request => ({
       key: request.code, icon: 'request', title: request.purpose, code: request.code,
       note: `${REQUEST_STATUS_LABELS[request.status] ?? request.status} · ${request.receiver}`,
       go: () => navigate('requests', String(request.id)),
@@ -446,18 +277,17 @@ function SearchLookup({ navigate, onClose }) {
     rows = [...requests, ...items].filter(row => (row.code + ' ' + row.title + ' ' + row.note).toLowerCase().includes(text))
   }
 
-  return <Modal title="Tìm kiếm nhanh" onClose={onClose}>
-    <label className="field"><span className="sr-only">Từ khóa</span>
+  return <Modal title={alerts ? 'Thông báo' : 'Tìm kiếm nhanh'} onClose={onClose}>
+    {!alerts && <label className="field"><span className="sr-only">Từ khóa</span>
       <input type="search" placeholder="Tìm theo mã SKU, mã DX hoặc mục đích" value={search} onChange={event => setSearch(event.target.value)} />
-    </label>
+    </label>}
     {error && <p className="error-banner" role="alert">{error}</p>}
-    {!error && warning && <p className="alerts-warning" role="status">{warning}</p>}
     <div className="lookup-results">
       {!data && !error && <p className="empty-state">Đang tải…</p>}
-      {rows.map(row => <button key={row.key} type="button" onClick={row.go}>
+      {rows.map(row => <button key={row.key} onClick={row.go}>
         <Icon name={row.icon} /><span>{row.title}<small>{row.code} · {row.note}</small></span><Icon name="chevron" size={16} />
       </button>)}
-      {data && !rows.length && <p className="empty-state">Không có kết quả phù hợp.</p>}
+      {data && !rows.length && <p className="empty-state">{alerts ? 'Chưa có thông báo.' : 'Không có kết quả phù hợp.'}</p>}
     </div>
   </Modal>
 }

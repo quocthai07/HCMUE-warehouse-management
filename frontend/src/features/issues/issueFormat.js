@@ -2,7 +2,7 @@ const TIME_ZONE = 'Asia/Ho_Chi_Minh'
 
 export const ISSUE_STATUS_LABELS = {
   PENDING: 'Chờ duyệt',
-  READY: 'Được phép bàn giao',
+  READY: 'Đã duyệt',
   COMPLETED: 'Hoàn tất',
 }
 

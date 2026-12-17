@@ -1,43 +1,34 @@
 import { useState } from 'react'
+import Icon from '../../Icon.jsx'
+import PageHeader from '../../PageHeader.jsx'
+import { formatTime, vietnamToday } from '../requests/requestFormat.js'
 import { createIssue } from './issueApi.js'
-import { documentId, lineErrors } from './issueFormat.js'
+import { lineErrors } from './issueFormat.js'
 import IssueError from './IssueError.jsx'
 import './issues.css'
 
-const blank = () => ({ sku: '', preparedQuantity: '' })
-
-// Khi chưa có API đọc BM02, thủ kho chép chính xác mã và số lượng trên phiếu gốc.
-export default function CreateStockIssueForm({ request, submit = createIssue, onCreated, onCancel }) {
-  const [code, setCode] = useState(request?.code ?? '')
-  const [lines, setLines] = useState(() => request
-    ? request.lines.map(line => ({ ...line, preparedQuantity: line.quantity }))
-    : [blank()])
-  const [confirmed, setConfirmed] = useState(false)
+// Lập BM03 từ đề nghị đã duyệt (cấp phát toàn bộ): số xuất phải khớp số đã duyệt, cũng là lượng đang giữ chỗ.
+// choices: các đề nghị đã duyệt chưa có phiếu xuất; onPick(id) đổi đề nghị gốc.
+export default function CreateStockIssueForm({ request, choices = [], onPick, submit = createIssue, onCreated, onCancel }) {
+  const [prepared, setPrepared] = useState(() => (request?.lines ?? []).map(line => String(line.quantity)))
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
-
-  function change(next) {
-    setLines(next)
-    setError(null)
-    setConfirmed(false)
-  }
-  function edit(index, key, value) {
-    change(lines.map((line, i) => i === index ? { ...line, [key]: value } : line))
-  }
+  const lines = request?.lines ?? []
+  const matches = lines.map((line, i) => Number(prepared[i]) === line.quantity)
+  const allMatch = lines.length > 0 && matches.every(Boolean)
+  const total = lines.reduce((sum, line) => sum + line.quantity, 0)
+  const options = request && !choices.some(item => item.id === request.id) ? [request, ...choices] : choices
 
   async function handleSubmit(event) {
     event.preventDefault()
-    if (busy || !confirmed) return
+    if (busy || !allMatch) return
     setBusy(true)
     setError(null)
     try {
-      const id = request?.id ?? documentId(code, 'DX')
-      const prepared = lines.map(line => ({ sku: line.sku.trim(), preparedQuantity: Number(line.preparedQuantity) }))
-      if (prepared.some(line => !line.sku) || new Set(prepared.map(line => line.sku)).size !== lines.length) {
-        throw new Error('Mỗi dòng cần một mã SKU riêng. Vui lòng gộp các dòng trùng mã.')
-      }
-      const issue = await submit(id, { preparedInFull: confirmed, lines: prepared })
-      onCreated?.(issue)
+      onCreated?.(await submit(request.id, {
+        preparedInFull: true,
+        lines: lines.map((line, i) => ({ sku: line.sku, preparedQuantity: Number(prepared[i]) })),
+      }))
     } catch (err) {
       setError(err)
     } finally {
@@ -47,45 +38,51 @@ export default function CreateStockIssueForm({ request, submit = createIssue, on
 
   const errors = lineErrors(error)
   return <form className="document-page" onSubmit={handleSubmit}>
-    <section className="panel issue-panel">
-      <div className="panel-heading">
-        <h2>Thông tin phiếu xuất</h2>
-      </div>
-      {request ? <dl className="doc-meta-grid">
-        <div><dt>Đề xuất gốc</dt><dd>{request.code}</dd></div>
-        <div><dt>Đơn vị nhận</dt><dd>{request.department}</dd></div>
-        <div><dt>Người nhận</dt><dd>{request.receiver}</dd></div>
-        <div className="doc-wide"><dt>Mục đích</dt><dd>{request.purpose}</dd></div>
-      </dl> : <label className="field">Mã đề xuất đã duyệt
-        <input required value={code} placeholder="DX-0001" disabled={busy}
-          onChange={e => { setCode(e.target.value); setConfirmed(false); setError(null) }}/>
-        <small>Nhập từng SKU và số đã soạn theo phiếu gốc. Máy chủ sẽ kiểm tra toàn bộ phiếu khi bạn gửi.</small>
-      </label>}
-    </section>
-    <section className="panel issue-panel">
-      <div className="panel-heading"><h2>Chi tiết hàng xuất</h2>
-        {!request && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => change([...lines, blank()])}>+ Thêm dòng hàng</button>}
-      </div>
-      <div className="table-scroll"><table className="data-table doc-edit-table">
-        <thead><tr><th>{request ? 'Mặt hàng' : 'Mã SKU'}</th>{request && <th>Số đã duyệt</th>}<th>Số đã soạn</th>{!request && <th aria-label="Xóa dòng"/>}</tr></thead>
-        <tbody>{lines.map((line, i) => <tr key={i}>
-          <td data-label="Mã SKU">{request ? <><b>{line.name}</b><small className="doc-cell-sub">{line.sku}</small></> :
-            <input aria-label={'SKU dòng ' + (i + 1)} required maxLength={32} disabled={busy} value={line.sku} onChange={e => edit(i, 'sku', e.target.value)}/>}</td>
-          {request && <td data-label="Đã duyệt">{line.quantity} {line.unit}</td>}
-          <td data-label="Đã soạn"><input type="number" required min="1" max="2147483647" disabled={busy}
-            aria-label={'Số đã soạn dòng ' + (i + 1)} aria-invalid={!!errors[line.sku.trim()]}
-            value={line.preparedQuantity} onChange={e => edit(i, 'preparedQuantity', e.target.value)}/></td>
-          {!request && <td><button type="button" className="doc-remove" aria-label={'Xóa dòng ' + (i + 1)} disabled={busy || lines.length === 1}
-            onClick={() => change(lines.filter((_, row) => i !== row))}>Xóa</button></td>}
-        </tr>)}</tbody>
-      </table></div>
-      <label className="doc-check"><input type="checkbox" required disabled={busy} checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>
-        Đã soạn đủ hàng đạt chuẩn và đối chiếu từng dòng với đề xuất gốc.</label>
-      <IssueError error={error}/>
-      <div className="issue-actions">
-        {onCancel && <button className="btn btn-secondary" type="button" disabled={busy} onClick={onCancel}>Hủy</button>}
-        <button className="btn btn-primary" type="submit" disabled={busy || !confirmed}>{busy ? 'Đang lập phiếu…' : 'Lập phiếu xuất'}</button>
+    <PageHeader title="Lập phiếu xuất kho" note="BM03 · Từ đề nghị cấp quà đã được duyệt">
+      {onCancel && <button className="btn btn-secondary" type="button" disabled={busy} onClick={onCancel}>Hủy</button>}
+      <button className="btn btn-primary" type="submit" disabled={busy || !allMatch}><Icon name="upload" size={18} />{busy ? 'Đang trình duyệt…' : 'Trình duyệt'}</button>
+    </PageHeader>
+
+    <section className="panel">
+      <h2>Thông tin phiếu xuất</h2>
+      <div className="form-grid">
+        <label className="field">Mã đề nghị gốc
+          <select value={request?.id ?? ''} disabled={busy} onChange={e => onPick?.(e.target.value)}>
+            <option value="">-- Chọn đề nghị đã duyệt --</option>
+            {options.map(item => <option key={item.id} value={item.id}>{item.code}</option>)}
+          </select>
+        </label>
+        <label className="field">Mã phiếu xuất<input readOnly value="Tự động cấp khi lập" /></label>
+        <label className="field">Ngày lập<input readOnly value={formatTime(vietnamToday())} /></label>
+        <label className="field">Người nhận<input readOnly value={request?.receiver ?? ''} /></label>
+        <label className="field">Bộ phận<input readOnly value={request?.department ?? ''} /></label>
+        <label className="field">Người lập<input readOnly value="Thủ kho" /></label>
       </div>
     </section>
+
+    <section className="panel">
+      <h2>Đối chiếu hàng giữ chỗ</h2>
+      {!request ? <p className="empty-state">{choices.length ? 'Chọn đề nghị gốc để đối chiếu hàng giữ chỗ.' : 'Không có đề nghị đã duyệt nào đang chờ lập phiếu xuất.'}</p> : <>
+        <div className="table-scroll"><table className="data-table doc-edit-table">
+          <thead><tr><th>Mã SKU</th><th>Tên mặt hàng</th><th>SL đã duyệt</th><th>Giữ chỗ phiếu</th><th>SL xuất</th><th>Đối chiếu</th></tr></thead>
+          <tbody>{lines.map((line, i) => <tr key={line.sku}>
+            <td data-label="Mã SKU" className="code">{line.sku}</td>
+            <td data-label="Tên mặt hàng">{line.name}</td>
+            <td data-label="SL đã duyệt">{line.quantity}</td>
+            <td data-label="Giữ chỗ phiếu">{line.quantity}</td>
+            <td data-label="SL xuất"><input className="qty-input" type="number" required min="1" max="2147483647" disabled={busy}
+              aria-label={'Số xuất ' + line.sku} aria-invalid={!matches[i] || !!errors[line.sku]} value={prepared[i]}
+              onChange={e => { setPrepared(prepared.map((value, row) => row === i ? e.target.value : value)); setError(null) }} /></td>
+            <td data-label="Đối chiếu">{matches[i] ? <span className="badge ok">Khớp</span> : <span className="badge rejected">Lệch</span>}</td>
+          </tr>)}</tbody>
+        </table></div>
+        <p className={'notice issue-check ' + (allMatch ? 'success' : 'warning')} role="status">{allMatch
+          ? `Đã đối chiếu đủ ${total} sản phẩm. Đề nghị gốc chưa có phiếu xuất tương ứng.`
+          : 'Cấp phát toàn bộ: số xuất của từng dòng phải bằng số đã duyệt.'}</p>
+      </>}
+      <IssueError error={error} />
+    </section>
+
+    <p className="notice">Phiếu xuất sau khi lập sẽ chờ Quản lý kho duyệt. Tồn thực tế và lượng giữ chỗ chưa thay đổi.</p>
   </form>
 }

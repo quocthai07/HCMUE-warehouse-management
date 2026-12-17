@@ -146,3 +146,28 @@ test('Năm API BM02 và tồn kho gửi đúng đường dẫn, Bearer, JSON và
   fetch.mock.mockImplementation(async () => new Response('<html></html>'))
   await assert.rejects(getRequest(2), /định dạng/)
 })
+
+test('Tiến trình BM02 của người yêu cầu theo trạng thái, SL đã duyệt và giữ chỗ', async () => {
+  const { requestProgress } = await import('../src/features/requests/requestFormat.js')
+  const base = {
+    createdAt: '2026-12-07T18:30:00Z', reviewedAt: '2026-12-09T02:00:00Z',
+    lines: [{ sku: 'SO', quantity: 20 }, { sku: 'LY', quantity: 10 }],
+  }
+  const approved = requestProgress({ ...base, status: 'APPROVED' })
+  assert.deepEqual(approved.steps.map(step => step.label), ['Đã gửi', 'Đã duyệt', 'Chờ bàn giao'])
+  assert.equal(approved.steps[0].text, '08/12/2026 · Đề nghị được gửi') // 18:30Z ngày 7 là ngày 8 giờ VN
+  assert.equal(approved.steps[1].text, '09/12/2026 · Quản lý kho phê duyệt; 30 sản phẩm đã giữ chỗ')
+  assert.deepEqual(approved.lines.map(line => [line.approvedQuantity, line.reserved]), [[20, 20], [10, 10]])
+
+  const done = requestProgress({ ...base, status: 'COMPLETED' })
+  assert.equal(done.steps.at(-1).label, 'Hoàn tất')
+  assert.deepEqual(done.lines.map(line => [line.approvedQuantity, line.reserved]), [[20, 0], [10, 0]])
+
+  const pending = requestProgress({ ...base, status: 'PENDING', reviewedAt: null })
+  assert.deepEqual(pending.steps.map(step => step.label), ['Đã gửi', 'Chờ duyệt'])
+  assert.deepEqual(pending.lines.map(line => [line.approvedQuantity, line.reserved]), [[null, 0], [null, 0]])
+
+  const rejected = requestProgress({ ...base, status: 'REJECTED' })
+  assert.equal(rejected.approved, false)
+  assert.deepEqual(rejected.lines.map(line => [line.approvedQuantity, line.reserved]), [[0, 0], [0, 0]])
+})

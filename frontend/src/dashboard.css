@@ -101,3 +101,14 @@
   .period svg:last-child { right: 6px; }
   .recent-panel .btn { padding-inline: 3px; font-size: .8rem; }
 }
+/* Ô số liệu của thủ kho: nhãn, số hai chữ số, ghi chú màu theo mức độ. */
+.clerk-metrics { display: grid; gap: 20px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.clerk-metric { display: grid; gap: 6px; text-align: left; color: var(--text); padding: 20px; }
+.clerk-metric:hover { border-color: #a6cbe1; }
+.clerk-metric span { color: var(--muted); font-size: .9375rem; }
+.clerk-metric strong { font-size: 2.125rem; line-height: 1.2; letter-spacing: -.02em; }
+.clerk-metric small { color: var(--primary); font-size: .875rem; font-weight: 500; }
+.clerk-metric.warn small { color: #a3600a; }
+.clerk-metric.danger small { color: #bd314a; }
+.clerk-metric.ok small { color: #17694c; }
+@media (max-width: 1060px) { .clerk-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

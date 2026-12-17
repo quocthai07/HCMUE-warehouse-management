@@ -39,3 +39,53 @@
   .request-actions .btn { flex: 1; justify-content: center; }
   .request-panel .doc-edit-table tbody td:last-child { justify-items: stretch; }
 }
+
+/* Thủ kho · Đề nghị cấp quà: danh sách thẻ bên trái, thông tin bên phải. */
+.request-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 24px; align-items: start; }
+.request-picker { display: grid; gap: 14px; padding: 20px 12px; }
+.request-picker > :not(ul) { margin-inline: 8px; }
+.request-picker ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.search-pill { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 16px; border: 1px solid #d6e0ea; border-radius: 30px; background: #f6f9fc; color: var(--muted); }
+.search-pill input { flex: auto; min-width: 0; border: 0; background: none; color: var(--text); font-size: .9375rem; }
+.search-pill input:focus { outline: none; }
+.search-pill:focus-within { outline: 3px solid #377faf; outline-offset: 2px; }
+.request-card { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 70px; padding: 10px 26px 10px 12px; border: 1px solid var(--border); border-radius: 14px; background: white; color: var(--text); text-align: left; }
+.request-card:hover { border-color: #a6cbe1; }
+.request-card.selected { background: #e0f2ff; border-color: #e0f2ff; }
+.request-card.selected b { color: var(--primary); }
+.request-card-main { flex: auto; min-width: 0; display: grid; gap: 2px; }
+.request-card-main b { font-weight: 600; letter-spacing: .01em; }
+.request-card small { color: var(--muted); font-size: .8125rem; }
+.request-card-side { display: grid; justify-items: end; gap: 4px; }
+.request-card-side .badge { min-width: 142px; justify-content: center; }
+.doc-icon.status-approved { color: var(--primary); background: #e5f0fb; }
+.doc-icon.status-pending { color: #a3600a; background: #fff2d7; }
+.doc-icon.status-completed { color: #17694c; background: #e3f5ec; }
+.doc-icon.status-rejected { color: #962b35; background: #fae7e9; }
+.request-info { display: grid; gap: 18px; }
+.request-info .panel-heading { margin: 0; }
+.request-info .badge { min-width: 150px; justify-content: center; }
+.form-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.request-info-actions { display: flex; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+@media (max-width: 1100px) {
+  .request-split { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  .request-card { flex-wrap: wrap; padding-right: 12px; }
+  .request-card-side { justify-items: start; }
+  .request-card-side .badge { min-width: 0; }
+}
+.request-lines-summary { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 18px; font-size: .9375rem; }
+.request-lines-summary span { font-weight: 600; }
+
+/* Người yêu cầu (Figma "03 Người yêu cầu"). */
+.request-info-actions.spread { justify-content: space-between; align-items: center; }
+.detail-facts { display: grid; gap: 6px; margin: 16px 0 0; font-size: .9375rem; }
+.detail-facts span { color: var(--muted); }
+.request-timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.request-timeline li { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.request-timeline .badge { min-width: 128px; justify-content: center; }
+.review-result p { margin: 0 0 8px; }
+.request-sent { display: grid; gap: 12px; justify-items: start; }
+.request-sent-code { font-size: 1.75rem; letter-spacing: .02em; color: var(--primary); }
+.request-sent p { margin: 0; }

@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
 import { createRequest, listInventory } from './requestApi.js'
 import { lineProblems, vietnamToday } from './requestFormat.js'
+import Icon from '../../Icon.jsx'
+import PageHeader from '../../PageHeader.jsx'
 import RequestError from './RequestError.jsx'
 import './requests.css'
 
 const blankLine = () => ({ sku: '', quantity: '' })
+// shortcut: API chỉ nhận đề nghị do chính người yêu cầu gửi; mở nút khi backend cho thủ kho lập hộ.
+const PROXY_UNSUPPORTED = 'Máy chủ chưa hỗ trợ thủ kho lập đề nghị hộ. Người yêu cầu cần tự gửi đề nghị từ tài khoản của mình.'
 
 export default function CreateStockRequestForm({
   items: providedItems,
@@ -12,6 +16,8 @@ export default function CreateStockRequestForm({
   submit = createRequest,
   onCreated,
   onCancel,
+  proxy = false,
+  requester = '',
 }) {
   const today = vietnamToday()
   const [fetchedInventory, setFetchedInventory] = useState([])
@@ -86,7 +92,7 @@ export default function CreateStockRequestForm({
 
   async function handleSubmit(event) {
     event.preventDefault()
-    if (busy || inventoryLoading || emptyCatalog) return
+    if (busy || inventoryLoading || emptyCatalog || proxy) return
     setError(null)
 
     const trimmedDepartment = department.trim()
@@ -158,121 +164,68 @@ export default function CreateStockRequestForm({
   }
 
   const problems = lineProblems(error)
+  const units = lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0)
+  const shortLines = lines.map(line => itemBySku[line.sku.trim()] && { stock: itemBySku[line.sku.trim()], quantity: Number(line.quantity) })
+    .filter(line => line && line.quantity > line.stock.available)
+  const short = shortLines.length > 0
+  const locked = busy || inventoryLoading || emptyCatalog
+  const field = (label, value, set, props) => (
+    <label className={'field' + (props.wide ? ' span-2' : '')}>
+      {label}
+      <input required disabled={busy} value={value} {...props.input}
+        onChange={e => { set(e.target.value); setError(null) }} />
+    </label>
+  )
 
   return (
     <form className="document-page" onSubmit={handleSubmit}>
-      <section className="panel request-panel">
-        <div className="panel-heading">
-          <h2>Thông tin đề xuất cấp quà</h2>
-        </div>
+      <PageHeader title="Lập đề nghị cấp quà"
+        note={proxy ? 'BM02 · Thủ kho ghi nhận đề nghị thay người yêu cầu' : 'BM02 · Gửi đề nghị cấp phát quà lưu niệm cho Quản lý kho'}>
+        {onCancel && <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>Hủy</button>}
+        <button type="submit" className="btn btn-primary" disabled={locked || proxy || short} title={proxy ? PROXY_UNSUPPORTED : undefined}>
+          <Icon name="upload" size={18} />
+          {busy ? 'Đang gửi…' : inventoryLoading ? 'Đang tải tồn kho…' : 'Gửi đề nghị'}
+        </button>
+      </PageHeader>
+
+      <section className="panel">
+        <h2>Thông tin đề nghị</h2>
         <div className="form-grid">
-          <label className="field">
-            Bộ phận / Đơn vị đề xuất
-            <input
-              required
-              maxLength={120}
-              disabled={busy}
-              placeholder="Ví dụ: CLB HCMUE"
-              value={department}
-              onChange={e => {
-                setDepartment(e.target.value)
-                setError(null)
-              }}
-            />
-          </label>
-          <label className="field">
-            Người nhận
-            <input
-              required
-              maxLength={120}
-              disabled={busy}
-              placeholder="Ví dụ: Nguyễn Minh Anh"
-              value={receiver}
-              onChange={e => {
-                setReceiver(e.target.value)
-                setError(null)
-              }}
-            />
-          </label>
-          <label className="field">
-            Ngày cần
-            <input
-              type="date"
-              required
-              min={today}
-              disabled={busy}
-              value={neededOn}
-              onChange={e => {
-                setNeededOn(e.target.value)
-                setError(null)
-              }}
-            />
-            <small>Từ ngày lập ({today.split('-').reverse().join('/')}) trở đi theo giờ Việt Nam.</small>
-          </label>
-          <label className="field">
-            Mục đích
-            <input
-              required
-              maxLength={250}
-              disabled={busy}
-              placeholder="Ví dụ: Quà hội thảo"
-              value={purpose}
-              onChange={e => {
-                setPurpose(e.target.value)
-                setError(null)
-              }}
-            />
-          </label>
+          {proxy ? <label className="field">Người yêu cầu *
+            <select disabled><option>Chưa có danh sách người yêu cầu</option></select>
+          </label> : requester && <label className="field">Người yêu cầu *<input disabled value={requester} /></label>}
+          {field('Bộ phận *', department, setDepartment, { input: { maxLength: 120, placeholder: 'Ví dụ: Khoa Công nghệ Thông tin' } })}
+          {field('Ngày cần hàng *', neededOn, setNeededOn, { input: { type: 'date', min: today } })}
+          {field('Người nhận hàng *', receiver, setReceiver, { input: { maxLength: 120, placeholder: 'Ví dụ: Nguyễn Văn Minh' } })}
+          {field('Mục đích sử dụng *', purpose, setPurpose, { wide: true, input: { maxLength: 250, placeholder: 'Ví dụ: Quà tặng hội thảo khoa học' } })}
+          {proxy && <label className="field">Người lập hộ<input readOnly value="Thủ kho" /></label>}
         </div>
       </section>
 
-      <section className="panel request-panel">
+      <section className="panel">
         <div className="panel-heading">
-          <h2>Chi tiết mặt hàng đề xuất</h2>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={busy || inventoryLoading || emptyCatalog}
-            onClick={addLine}
-          >
-            + Thêm dòng hàng
+          <h2>Danh sách quà yêu cầu</h2>
+          <button type="button" className="btn btn-secondary" disabled={locked} onClick={addLine}>
+            <Icon name="plus" size={18} />Thêm mặt hàng
           </button>
         </div>
 
-        {inventoryLoading && (
-          <p role="status" className="muted">
-            Đang tải danh mục tồn kho từ máy chủ…
-          </p>
-        )}
+        {inventoryLoading && <p role="status" className="muted">Đang tải danh mục tồn kho từ máy chủ…</p>}
 
         {inventoryError && (
           <div role="alert" className="error-banner request-inventory-alert">
             <div>
               <b>Không tải được danh mục tồn kho:</b> {inventoryError.message} Tạm cho phép nhập mã
-              SKU thủ công; máy chủ vẫn sẽ kiểm tra tồn khả dụng khi bạn gửi đề xuất.
+              SKU thủ công; máy chủ vẫn sẽ kiểm tra tồn khả dụng khi bạn gửi đề nghị.
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary doc-small-btn"
-              disabled={busy}
-              onClick={retryInventory}
-            >
-              Thử lại
-            </button>
+            <button type="button" className="btn btn-secondary doc-small-btn" disabled={busy} onClick={retryInventory}>Thử lại</button>
           </div>
         )}
 
         {emptyCatalog && (
-          <div role="status" className="doc-info-note request-inventory-alert">
-            <span>Danh mục tồn kho hiện chưa có mặt hàng nào để đề xuất.</span>
-            <button
-              type="button"
-              className="btn btn-secondary doc-small-btn"
-              disabled={busy}
-              onClick={retryInventory}
-            >
-              Tải lại
-            </button>
+          <div role="status" className="notice request-inventory-alert">
+            <span>Danh mục tồn kho hiện chưa có mặt hàng nào để đề nghị.</span>
+            <button type="button" className="btn btn-secondary doc-small-btn" disabled={busy} onClick={retryInventory}>Tải lại</button>
           </div>
         )}
 
@@ -280,10 +233,11 @@ export default function CreateStockRequestForm({
           <table className="data-table doc-edit-table">
             <thead>
               <tr>
-                <th>{useCatalog ? 'Mặt hàng' : 'Mã SKU'}</th>
-                {useCatalog && <th className="doc-number">Khả dụng</th>}
-                <th>Số lượng</th>
-                <th aria-label="Xóa dòng" />
+                <th>Mã SKU</th>
+                {useCatalog && <><th>Tên mặt hàng</th><th>ĐVT</th><th>Khả dụng</th></>}
+                <th>SL yêu cầu</th>
+                {useCatalog && <th>Kiểm tra</th>}
+                <th>Thao tác</th>
               </tr>
             </thead>
             <tbody>
@@ -291,67 +245,38 @@ export default function CreateStockRequestForm({
                 const sku = line.sku.trim()
                 const stock = itemBySku[sku]
                 const hasProblem = Boolean(problems[sku])
+                const enough = stock && Number(line.quantity) <= stock.available
                 return (
                   <tr key={i} className={hasProblem ? 'request-shortage-row' : undefined}>
-                    <td data-label={useCatalog ? 'Mặt hàng' : 'Mã SKU'}>
+                    <td data-label="Mã SKU">
                       {useCatalog ? (
-                        <select
-                          aria-label={'Mặt hàng dòng ' + (i + 1)}
-                          required
-                          disabled={busy}
-                          aria-invalid={hasProblem}
-                          value={line.sku}
-                          onChange={e => editLine(i, 'sku', e.target.value)}
-                        >
+                        <select aria-label={'Mặt hàng dòng ' + (i + 1)} required disabled={busy} aria-invalid={hasProblem}
+                          value={line.sku} onChange={e => editLine(i, 'sku', e.target.value)}>
                           <option value="">-- Chọn mặt hàng --</option>
-                          {inventory.map(item => (
-                            <option key={item.sku} value={item.sku}>
-                              {item.sku} · {item.name} ({item.unit})
-                            </option>
-                          ))}
+                          {inventory.map(item => <option key={item.sku} value={item.sku}>{item.sku}</option>)}
                         </select>
                       ) : (
-                        <input
-                          aria-label={'SKU dòng ' + (i + 1)}
-                          required
-                          maxLength={32}
-                          disabled={busy || inventoryLoading || emptyCatalog}
-                          aria-invalid={hasProblem}
+                        <input aria-label={'SKU dòng ' + (i + 1)} required maxLength={32} disabled={locked} aria-invalid={hasProblem}
                           placeholder={inventoryLoading ? 'Đang tải danh mục…' : 'Ví dụ: LY-SU'}
-                          value={line.sku}
-                          onChange={e => editLine(i, 'sku', e.target.value)}
-                        />
+                          value={line.sku} onChange={e => editLine(i, 'sku', e.target.value)} />
                       )}
                     </td>
-                    {useCatalog && (
-                      <td data-label="Khả dụng" className="doc-number">
-                        {stock ? `${stock.available} ${stock.unit}` : '—'}
-                      </td>
-                    )}
-                    <td data-label="Số lượng">
-                      <input
-                        type="number"
-                        required
-                        min="1"
-                        step="1"
-                        max="2147483647"
-                        disabled={busy || inventoryLoading || emptyCatalog}
-                        aria-label={'Số lượng dòng ' + (i + 1)}
-                        aria-invalid={hasProblem}
-                        value={line.quantity}
-                        onChange={e => editLine(i, 'quantity', e.target.value)}
-                      />
+                    {useCatalog && <>
+                      <td data-label="Tên mặt hàng">{stock?.name ?? '—'}</td>
+                      <td data-label="ĐVT">{stock?.unit ?? '—'}</td>
+                      <td data-label="Khả dụng">{stock?.available ?? '—'}</td>
+                    </>}
+                    <td data-label="SL yêu cầu">
+                      <input className="qty-input" type="number" required min="1" step="1" max="2147483647" disabled={locked}
+                        aria-label={'Số lượng dòng ' + (i + 1)} aria-invalid={hasProblem}
+                        value={line.quantity} onChange={e => editLine(i, 'quantity', e.target.value)} />
                     </td>
+                    {useCatalog && <td data-label="Kiểm tra">
+                      {stock && line.quantity !== '' && (enough ? <span className="badge ok">Đủ hàng</span> : <span className="badge rejected">Thiếu tồn</span>)}
+                    </td>}
                     <td>
-                      <button
-                        type="button"
-                        className="doc-remove"
-                        aria-label={'Xóa dòng ' + (i + 1)}
-                        disabled={busy || inventoryLoading || lines.length === 1}
-                        onClick={() => removeLine(i)}
-                      >
-                        Xóa
-                      </button>
+                      <button type="button" className="table-link" aria-label={'Bỏ dòng ' + (i + 1)}
+                        disabled={busy || inventoryLoading || lines.length === 1} onClick={() => removeLine(i)}>Bỏ</button>
                     </td>
                   </tr>
                 )
@@ -360,26 +285,19 @@ export default function CreateStockRequestForm({
           </table>
         </div>
 
-        <p className="muted">
-          Gửi đề xuất chỉ lưu tồn khả dụng lúc lập và chưa giữ chỗ. Hàng chỉ được giữ khi quản lý phê duyệt.
-        </p>
-        <RequestError error={error} />
-
-        <div className="request-actions">
-          {onCancel && (
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>
-              Hủy
-            </button>
-          )}
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={busy || inventoryLoading || emptyCatalog}
-          >
-            {busy ? 'Đang gửi đề xuất…' : inventoryLoading ? 'Đang tải tồn kho…' : 'Gửi đề xuất'}
-          </button>
+        <div className="request-lines-summary">
+          <b>{lines.length} dòng hàng · {units} sản phẩm</b>
+          {useCatalog && lines.some(line => itemBySku[line.sku.trim()]) && (short
+            ? <span className="mg-text-danger">Chưa đủ hàng</span>
+            : <span className="mg-text-success">Tất cả dòng đủ tồn khả dụng</span>)}
         </div>
+        <RequestError error={error} />
       </section>
+
+      {proxy && <p className="notice warning" role="note">{PROXY_UNSUPPORTED}</p>}
+      {short
+        ? <p className="notice danger" role="alert">Không thể gửi: cần giảm số lượng {shortLines.map(line => `${line.stock.name.toLowerCase()} xuống tối đa ${line.stock.available}`).join('; ')}. Không phát sinh giữ chỗ.</p>
+        : <p className="notice">Khi gửi thành công, phiếu ở trạng thái Chờ duyệt; tồn thực tế và lượng giữ chỗ chưa thay đổi.</p>}
     </form>
   )
 }
