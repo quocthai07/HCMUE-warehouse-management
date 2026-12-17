@@ -219,32 +219,41 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
 
         var issueByRequestId = await db.Set<StockIssue>().AsNoTracking()
             .Where(i => requestIds.Contains(i.RequestId))
-            .ToDictionaryAsync(i => i.RequestId, i => (long?)i.Id, ct);
+            .Select(i => new { i.RequestId, i.Id, i.Status, i.CreatedAt, i.ApprovedAt, i.CompletedAt })
+            .ToDictionaryAsync(i => i.RequestId, ct);
 
-        return requests.Select(r => new StockRequestDto(
-            r.Id,
-            $"DX-{r.Id:D4}",
-            r.Status,
-            r.RequesterId,
-            r.CreatedById,
-            r.CreatedAt,
-            r.Department,
-            r.Receiver,
-            r.Purpose,
-            r.NeededOn,
-            r.ReviewedById,
-            r.ReviewedAt,
-            r.RejectionReason,
-            issueByRequestId.GetValueOrDefault(r.Id),
-            r.Lines
-                .OrderBy(l => l.Sku, StringComparer.Ordinal)
-                .Select(l =>
-                {
-                    var item = items[l.Sku];
-                    return new StockRequestLineDto(l.Sku, item.Name, item.Unit, l.Quantity, l.AvailableAtCreation);
-                })
-                .ToList()
-        )).ToList();
+        return requests.Select(r =>
+        {
+            var issue = issueByRequestId.GetValueOrDefault(r.Id);
+            return new StockRequestDto(
+                r.Id,
+                $"DX-{r.Id:D4}",
+                r.Status,
+                r.RequesterId,
+                r.CreatedById,
+                r.CreatedAt,
+                r.Department,
+                r.Receiver,
+                r.Purpose,
+                r.NeededOn,
+                r.ReviewedById,
+                r.ReviewedAt,
+                r.RejectionReason,
+                issue?.Id,
+                r.Lines
+                    .OrderBy(l => l.Sku, StringComparer.Ordinal)
+                    .Select(l =>
+                    {
+                        var item = items[l.Sku];
+                        return new StockRequestLineDto(l.Sku, item.Name, item.Unit, l.Quantity, l.AvailableAtCreation);
+                    })
+                    .ToList(),
+                issue?.Status,
+                issue?.CreatedAt,
+                issue?.ApprovedAt,
+                issue?.CompletedAt
+            );
+        }).ToList();
     }
 
     static DateOnly DateVietnam(DateTimeOffset utc)
