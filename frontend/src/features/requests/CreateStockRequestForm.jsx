@@ -17,6 +17,7 @@ export default function CreateStockRequestForm({
   onCreated,
   onCancel,
   proxy = false,
+  requester = '',
 }) {
   const today = vietnamToday()
   const [fetchedInventory, setFetchedInventory] = useState([])
@@ -164,7 +165,9 @@ export default function CreateStockRequestForm({
 
   const problems = lineProblems(error)
   const units = lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0)
-  const short = lines.some(line => itemBySku[line.sku.trim()] && Number(line.quantity) > itemBySku[line.sku.trim()].available)
+  const shortLines = lines.map(line => itemBySku[line.sku.trim()] && { stock: itemBySku[line.sku.trim()], quantity: Number(line.quantity) })
+    .filter(line => line && line.quantity > line.stock.available)
+  const short = shortLines.length > 0
   const locked = busy || inventoryLoading || emptyCatalog
   const field = (label, value, set, props) => (
     <label className={'field' + (props.wide ? ' span-2' : '')}>
@@ -177,9 +180,9 @@ export default function CreateStockRequestForm({
   return (
     <form className="document-page" onSubmit={handleSubmit}>
       <PageHeader title="Lập đề nghị cấp quà"
-        note={proxy ? 'BM02 · Thủ kho ghi nhận đề nghị thay người yêu cầu' : 'BM02 · Đề nghị cấp quà lưu niệm cho bộ phận'}>
+        note={proxy ? 'BM02 · Thủ kho ghi nhận đề nghị thay người yêu cầu' : 'BM02 · Gửi đề nghị cấp phát quà lưu niệm cho Quản lý kho'}>
         {onCancel && <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>Hủy</button>}
-        <button type="submit" className="btn btn-primary" disabled={locked || proxy} title={proxy ? PROXY_UNSUPPORTED : undefined}>
+        <button type="submit" className="btn btn-primary" disabled={locked || proxy || short} title={proxy ? PROXY_UNSUPPORTED : undefined}>
           <Icon name="upload" size={18} />
           {busy ? 'Đang gửi…' : inventoryLoading ? 'Đang tải tồn kho…' : 'Gửi đề nghị'}
         </button>
@@ -188,9 +191,9 @@ export default function CreateStockRequestForm({
       <section className="panel">
         <h2>Thông tin đề nghị</h2>
         <div className="form-grid">
-          {proxy && <label className="field">Người yêu cầu *
+          {proxy ? <label className="field">Người yêu cầu *
             <select disabled><option>Chưa có danh sách người yêu cầu</option></select>
-          </label>}
+          </label> : requester && <label className="field">Người yêu cầu *<input disabled value={requester} /></label>}
           {field('Bộ phận *', department, setDepartment, { input: { maxLength: 120, placeholder: 'Ví dụ: Khoa Công nghệ Thông tin' } })}
           {field('Ngày cần hàng *', neededOn, setNeededOn, { input: { type: 'date', min: today } })}
           {field('Người nhận hàng *', receiver, setReceiver, { input: { maxLength: 120, placeholder: 'Ví dụ: Nguyễn Văn Minh' } })}
@@ -269,7 +272,7 @@ export default function CreateStockRequestForm({
                         value={line.quantity} onChange={e => editLine(i, 'quantity', e.target.value)} />
                     </td>
                     {useCatalog && <td data-label="Kiểm tra">
-                      {stock && line.quantity !== '' && (enough ? <span className="badge ok">Đủ hàng</span> : <span className="badge rejected">Thiếu hàng</span>)}
+                      {stock && line.quantity !== '' && (enough ? <span className="badge ok">Đủ hàng</span> : <span className="badge rejected">Thiếu tồn</span>)}
                     </td>}
                     <td>
                       <button type="button" className="table-link" aria-label={'Bỏ dòng ' + (i + 1)}
@@ -285,14 +288,16 @@ export default function CreateStockRequestForm({
         <div className="request-lines-summary">
           <b>{lines.length} dòng hàng · {units} sản phẩm</b>
           {useCatalog && lines.some(line => itemBySku[line.sku.trim()]) && (short
-            ? <span className="mg-text-danger">Có dòng vượt tồn khả dụng</span>
+            ? <span className="mg-text-danger">Chưa đủ hàng</span>
             : <span className="mg-text-success">Tất cả dòng đủ tồn khả dụng</span>)}
         </div>
         <RequestError error={error} />
       </section>
 
       {proxy && <p className="notice warning" role="note">{PROXY_UNSUPPORTED}</p>}
-      <p className="notice">Khi gửi thành công, phiếu ở trạng thái Chờ duyệt; tồn thực tế và lượng giữ chỗ chưa thay đổi.</p>
+      {short
+        ? <p className="notice danger" role="alert">Không thể gửi: cần giảm số lượng {shortLines.map(line => `${line.stock.name.toLowerCase()} xuống tối đa ${line.stock.available}`).join('; ')}. Không phát sinh giữ chỗ.</p>
+        : <p className="notice">Khi gửi thành công, phiếu ở trạng thái Chờ duyệt; tồn thực tế và lượng giữ chỗ chưa thay đổi.</p>}
     </form>
   )
 }

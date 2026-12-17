@@ -110,4 +110,5 @@
 .clerk-metric small { color: var(--primary); font-size: .875rem; font-weight: 500; }
 .clerk-metric.warn small { color: #a3600a; }
 .clerk-metric.danger small { color: #bd314a; }
+.clerk-metric.ok small { color: #17694c; }
 @media (max-width: 1060px) { .clerk-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

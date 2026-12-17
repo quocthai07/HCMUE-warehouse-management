@@ -45,6 +45,7 @@ h3 { font-size: 1.04rem; line-height: 1.35; }
 .sidebar {
   position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column;
   overflow: auto; background: var(--primary); color: white; padding: 0 16px;
+  scrollbar-width: thin; scrollbar-color: #ffffff4d transparent;
 }
 .brand { display: flex; gap: 11px; margin: 30px 0 8px 10px; align-items: center; font-size: 1.44rem; line-height: 1.1; letter-spacing: -.035em; font-weight: 700; }
 .brand small { display: block; font-weight: 400; letter-spacing: .002em; font-size: .8125rem; color: #d3eaf8; margin-top: 6px; }
@@ -60,7 +61,8 @@ h3 { font-size: 1.04rem; line-height: 1.35; }
 .nav-active[href="#dashboard"] > svg { fill: currentColor; }
 .nav-count { margin-left: auto; color: var(--primary); background: #d6eeff; min-width: 24px; border-radius: 20px; text-align: center; font-size: .8rem; padding: 2px 6px; }
 .sidebar :focus-visible { outline-color: white; outline-offset: -2px; }
-.campus { flex: none; aspect-ratio: 964/400; background: var(--primary) url('/warehouse/campus.webp') right bottom / 199.17% auto no-repeat; margin: auto -16px 0; }
+/* Ảnh trường co lại trước khi menu dài (quản lý kho) phải cuộn; thanh cuộn làm menu hẹp đi. */
+.campus { flex: 0 1 auto; min-height: 0; aspect-ratio: 964/400; background: var(--primary) url('/warehouse/campus.webp') right bottom / 199.17% auto no-repeat; margin: auto -16px 0; }
 .sidebar-foot { margin: 0 -16px; padding: 8px 16px max(10px,env(safe-area-inset-bottom)); background: #0a3d64; }
 .workspace { min-width: 0; }
 .topbar {
@@ -104,6 +106,7 @@ kbd { font: 500 .75rem Be,sans-serif; margin-left: auto; padding: 3px 7px; backg
 .notice { padding: 15px 16px; border-radius: 12px; background: #eaf1f8; color: var(--primary); font-size: .875rem; font-weight: 500; line-height: 1.6; }
 .notice.success { background: #e3f5ec; color: #17694c; }
 .notice.warning { background: #fff3dc; color: #8a5300; }
+.notice.danger { background: #fae7e9; color: #962b35; }
 .filter-bar { display: grid; grid-template-columns: minmax(220px, 1.7fr) minmax(170px, 1fr) minmax(150px, .82fr) auto; gap: 20px; align-items: end; }
 .filter-bar .btn { min-width: 104px; }
 .table-link { background: none; border: 0; padding: 6px 0; color: var(--primary); font-weight: 600; text-decoration: none; white-space: nowrap; }

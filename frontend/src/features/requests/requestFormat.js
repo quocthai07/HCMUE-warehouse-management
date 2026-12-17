@@ -78,3 +78,28 @@ export function lineErrors(error) {
     ])
   )
 }
+
+/** Ngày dd/mm/yyyy theo giờ Việt Nam; '—' khi chưa có. */
+export const formatDate = iso => iso
+  ? new Date(iso).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: TIME_ZONE })
+  : '—'
+
+/**
+ * Tiến trình BM02 cho người yêu cầu. Quản lý duyệt cả phiếu hoặc không duyệt gì nên SL đã duyệt bằng SL yêu cầu;
+ * hàng chỉ giữ chỗ khi đã duyệt và chưa bàn giao. approvedQuantity = null khi còn chờ duyệt.
+ */
+export function requestProgress(request) {
+  const units = request.lines.reduce((sum, line) => sum + line.quantity, 0)
+  const approved = request.status === 'APPROVED' || request.status === 'COMPLETED'
+  const steps = [{ tone: 'ok', label: 'Đã gửi', text: `${formatDate(request.createdAt)} · Đề nghị được gửi` }]
+  if (request.status === 'PENDING') steps.push({ tone: 'pending', label: 'Chờ duyệt', text: 'Đang chờ Quản lý kho xét duyệt' })
+  if (approved) steps.push({ tone: 'approved', label: 'Đã duyệt', text: `${formatDate(request.reviewedAt)} · Quản lý kho phê duyệt; ${units} sản phẩm đã giữ chỗ` })
+  if (request.status === 'APPROVED') steps.push({ tone: 'pending', label: 'Chờ bàn giao', text: 'Chưa hoàn tất xuất kho' })
+  if (request.status === 'COMPLETED') steps.push({ tone: 'completed', label: 'Hoàn tất', text: 'Thủ kho đã bàn giao đủ hàng' })
+  const lines = request.lines.map(line => ({
+    ...line,
+    approvedQuantity: approved ? line.quantity : request.status === 'PENDING' ? null : 0,
+    reserved: request.status === 'APPROVED' ? line.quantity : 0,
+  }))
+  return { approved, units, steps, lines }
+}

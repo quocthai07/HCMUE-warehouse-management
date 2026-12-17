@@ -77,3 +77,15 @@
 }
 .request-lines-summary { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 18px; font-size: .9375rem; }
 .request-lines-summary span { font-weight: 600; }
+
+/* Người yêu cầu (Figma "03 Người yêu cầu"). */
+.request-info-actions.spread { justify-content: space-between; align-items: center; }
+.detail-facts { display: grid; gap: 6px; margin: 16px 0 0; font-size: .9375rem; }
+.detail-facts span { color: var(--muted); }
+.request-timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.request-timeline li { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.request-timeline .badge { min-width: 128px; justify-content: center; }
+.review-result p { margin: 0 0 8px; }
+.request-sent { display: grid; gap: 12px; justify-items: start; }
+.request-sent-code { font-size: 1.75rem; letter-spacing: .02em; color: var(--primary); }
+.request-sent p { margin: 0; }

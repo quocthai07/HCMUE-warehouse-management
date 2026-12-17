@@ -167,7 +167,7 @@ function Workspace({ user, onLogout }) {
         event.preventDefault()
         document.getElementById('main-content')?.focus()
       }}>Đến nội dung chính</a>
-      <Sidebar role={user.role} current={page} expanded={expanded} onClose={() => setExpanded(false)} onLogout={signOut} signingOut={signingOut} />
+      <Sidebar role={user.role} current={page === 'requests' && route.mode === 'new' && user.role === 'REQUESTER' ? 'requests/new' : page} expanded={expanded} onClose={() => setExpanded(false)} onLogout={signOut} signingOut={signingOut} />
       <div className="workspace" inert={expanded}>
         <header className="topbar">
           <button type="button" className="icon-button mobile-menu" aria-label="Mở điều hướng" aria-controls="workspace-navigation" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}><Icon name="menu" /></button>
@@ -182,12 +182,12 @@ function Workspace({ user, onLogout }) {
           </div>
         </header>
         <main id="main-content" className="workspace-content" tabIndex={-1}>
-          {page === 'dashboard' ? (user.role === 'CLERK' ? <ClerkOverview navigate={navigate} /> : user.role === 'MANAGER' ? <ManagerOverview navigate={navigate} /> : <Overview user={user} navigate={navigate} />)
+          {page === 'dashboard' ? (user.role === 'CLERK' ? <ClerkOverview navigate={navigate} /> : user.role === 'MANAGER' ? <ManagerOverview navigate={navigate} /> : <Overview navigate={navigate} />)
             : user.role === 'MANAGER' && route.mode === 'new' && (page === 'receipts' || page === 'issues')
               ? <PricedDocumentForm key={page} type={page.slice(0, -1)} user={user} onBack={() => navigate(page)} />
             : page === 'catalog' || page === 'inventory' ? <InventoryPage key={page + (route.mode || '')} view={page} role={user.role} navigate={navigate}
               initialSearch={route.mode?.startsWith('sku-') ? route.mode.slice(4) : ''} lowOnly={route.mode === 'low'} />
-            : page === 'requests' ? <ServerRequests role={user.role} mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('issues', String(issueId))} onCreateIssue={request => navigate('issues', 'from-' + request.id)} />
+            : page === 'requests' ? <ServerRequests role={user.role} username={user.username} mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('issues', String(issueId))} onCreateIssue={request => navigate('issues', 'from-' + request.id)} />
             : page === 'receipts' ? <ServerReceipts role={user.role} mode={route.mode} navigate={navigate} />
             : page === 'stocktake' ? <Stocktake mode={route.mode} navigate={navigate} />
             : page === 'password' ? <ChangePassword user={user} />
@@ -208,6 +208,9 @@ function Sidebar({ role, current, expanded, onClose, onLogout, signingOut }) {
     if (expanded) document.querySelector('.brand .mobile-menu')?.focus()
   }, [expanded])
   const links = Object.entries(pages).filter(([, item]) => item.roles.includes(role))
+  // Người yêu cầu có thêm lối tắt "Lập đề nghị" (#requests/new) và gọi danh sách là "Đề nghị của tôi".
+  if (role === 'REQUESTER') links.splice(links.findIndex(([id]) => id === 'requests'), 1,
+    ['requests/new', { label: 'Lập đề nghị', icon: 'upload' }], ['requests', { ...pages.requests, label: 'Đề nghị của tôi' }])
   if (role === 'MANAGER') links.sort(([a], [b]) => (MANAGER_ORDER.indexOf(a) + 1 || 99) - (MANAGER_ORDER.indexOf(b) + 1 || 99))
   const group = (title, items) => <div className="nav-group">
     <span className="nav-group-title">{title}</span>

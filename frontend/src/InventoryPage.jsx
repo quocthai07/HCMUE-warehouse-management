@@ -127,7 +127,7 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
               <th scope="col">Ngưỡng tối thiểu</th><th scope="col">Trạng thái</th>
               {manager && <th scope="col">Thao tác</th>}
             </> : <>
-              <th scope="col">Tồn thực tế</th><th scope="col">Giữ chỗ</th><th scope="col">Khả dụng</th><th scope="col">Cảnh báo</th>
+              <th scope="col">Tồn thực tế</th><th scope="col">Giữ chỗ</th><th scope="col">Khả dụng</th>{staff && <th scope="col">Cảnh báo</th>}
             </>}
           </tr></thead>
           <tbody>{rows.map(item => <tr key={item.sku}>
@@ -144,10 +144,10 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
             </> : <>
               <td>{fmt(item.onHand)}</td><td>{fmt(item.reserved)}</td>
               <td className={item.available <= 0 ? 'mg-text-danger' : ''}>{fmt(item.available)}</td>
-              <td>{item.isActive === false ? <span className="badge">Ngưng áp dụng</span>
+              {staff && <td>{item.isActive === false ? <span className="badge">Ngưng áp dụng</span>
                 : staff && item.isLowStock ? <span className="badge low">Tồn thấp</span>
                   : item.available <= 0 ? <span className="badge rejected">Hết khả dụng</span>
-                    : <span className="badge ok">Bình thường</span>}</td>
+                    : <span className="badge ok">Bình thường</span>}</td>}
             </>}
           </tr>)}</tbody>
         </table></div>
