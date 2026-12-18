@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useActionFeedback } from './useActionFeedback.js'
 import { readInventory } from './api.js'
 import Icon from './Icon.jsx'
 import PageHeader from './PageHeader.jsx'
@@ -22,7 +23,7 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
   // Bộ lọc chỉ áp dụng khi bấm Tìm kiếm, như bản thiết kế.
   const [filters, setFilters] = useState({ search: initialSearch, category: '', status: catalog ? 'active' : staff && lowOnly ? 'low' : '' })
   const [editing, setEditing] = useState(null) // null | 'new' | mặt hàng đang sửa
-  const [notice, setNotice] = useState('')
+  const notify = useActionFeedback()
   const [actionError, setActionError] = useState('')
   const [busySku, setBusySku] = useState('')
 
@@ -41,15 +42,15 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
   async function toggleActive(item) {
     const deactivating = item.isActive !== false
     if (deactivating && !window.confirm(`Ngưng áp dụng ${item.sku} · ${item.name}? Mặt hàng chưa phát sinh chứng từ và không còn tồn sẽ bị xóa hẳn.`)) return
-    setBusySku(item.sku); setActionError(''); setNotice('')
+    setBusySku(item.sku); setActionError('')
     try {
       if (!deactivating) {
         await reactivateItem(item.sku)
-        setNotice(`Đã áp dụng lại ${item.sku}.`)
+        notify(`Đã áp dụng lại ${item.sku}.`)
       } else if (await deleteItem(item.sku) === null) {
-        setNotice(`Đã xóa ${item.sku} vì chưa phát sinh chứng từ nào.`)
+        notify(`Đã xóa ${item.sku} vì chưa phát sinh chứng từ nào.`)
       } else {
-        setNotice(`Đã ngưng áp dụng ${item.sku}. Lịch sử chứng từ được giữ nguyên.`)
+        notify(`Đã ngưng áp dụng ${item.sku}. Lịch sử chứng từ được giữ nguyên.`)
       }
       refresh()
     } catch (err) {
@@ -86,7 +87,7 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
   return <div className="management-page">
     {catalog
       ? <PageHeader title="Danh mục quà lưu niệm" note="BM01 · Quản lý mã SKU, nhóm hàng, đơn vị tính và ngưỡng tồn">
-        {manager && <button className="btn btn-primary" onClick={() => { setNotice(''); setEditing('new') }}><Icon name="plus" size={18} />Thêm mặt hàng</button>}
+        {manager && <button className="btn btn-primary" onClick={() => setEditing('new')}><Icon name="plus" size={18} />Thêm mặt hàng</button>}
       </PageHeader>
       : <PageHeader title="Tra cứu tồn kho" note="Tra cứu theo mã SKU, tên và nhóm quà lưu niệm" />}
 
@@ -111,7 +112,6 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
       </form>
     </section>
 
-    {notice && <p className="notice success" role="status">{notice}</p>}
     {actionError && <p className="error-banner" role="alert">{actionError}</p>}
 
     <section className="panel" aria-labelledby="stock-table-title">
@@ -136,7 +136,7 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
               <td>{fmt(item.minimumStock)}</td>
               <td>{item.isActive === false ? <span className="badge">Ngưng áp dụng</span> : <span className="badge ok">Đang áp dụng</span>}</td>
               {manager && <td className="mg-row-actions">
-                <button className="table-link" onClick={() => { setNotice(''); setEditing(item) }} disabled={busySku === item.sku}>Sửa</button>
+                <button className="table-link" onClick={() => setEditing(item)} disabled={busySku === item.sku}>Sửa</button>
                 <button className="table-link" onClick={() => toggleActive(item)} disabled={busySku === item.sku}>
                   {item.isActive === false ? 'Áp dụng lại' : 'Ngưng'}
                 </button>
@@ -161,7 +161,7 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
     {editing && <ItemForm item={editing === 'new' ? null : editing} onClose={() => setEditing(null)}
       onSaved={(saved, created) => {
         setEditing(null)
-        setNotice(created ? `Đã thêm ${saved.sku} · ${saved.name}.` : `Đã cập nhật ${saved.sku}.`)
+        notify(created ? `Đã thêm ${saved.sku} · ${saved.name}.` : `Đã cập nhật ${saved.sku}.`)
         refresh()
       }} />}
   </div>

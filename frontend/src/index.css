@@ -44,12 +44,15 @@ h3 { font-size: 1.04rem; line-height: 1.35; }
 .app-shell { display: grid; grid-template-columns: var(--sidebar-size) minmax(0, 1fr); min-height: 100vh; }
 .sidebar {
   position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column;
-  overflow: auto; background: var(--primary); color: white; padding: 0 16px;
+  overflow: hidden; background: var(--primary); color: white; padding: 0 16px;
   scrollbar-width: thin; scrollbar-color: #ffffff4d transparent;
 }
 .brand { display: flex; gap: 11px; margin: 30px 0 8px 10px; align-items: center; font-size: 1.44rem; line-height: 1.1; letter-spacing: -.035em; font-weight: 700; }
 .brand small { display: block; font-weight: 400; letter-spacing: .002em; font-size: .8125rem; color: #d3eaf8; margin-top: 6px; }
-.sidebar nav { margin: 19px 0; }
+.sidebar nav {
+  min-height: 0; margin: 19px -8px; padding-inline: 8px;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
 .nav-group + .nav-group { margin-top: 16px; padding-top: 16px; border-top: 1px solid #ffffff1a; }
 .nav-group-title { display: block; text-transform: uppercase; margin: 0 14px 8px; font-size: .75rem; letter-spacing: .105em; font-weight: 500; color: #aed4ec; }
 .nav-link { min-height: 46px; display: flex; gap: 13px; align-items: center; padding: 8px 14px; color: #ecf7ff; font-size: .91rem; text-decoration: none; border-radius: 15px; transition: background-color .16s; }
@@ -61,8 +64,9 @@ h3 { font-size: 1.04rem; line-height: 1.35; }
 .nav-active[href="#dashboard"] > svg { fill: currentColor; }
 .nav-count { margin-left: auto; color: var(--primary); background: #d6eeff; min-width: 24px; border-radius: 20px; text-align: center; font-size: .8rem; padding: 2px 6px; }
 .sidebar :focus-visible { outline-color: white; outline-offset: -2px; }
-/* Ảnh trường co lại trước khi menu dài (quản lý kho) phải cuộn; thanh cuộn làm menu hẹp đi. */
-.campus { flex: 0 1 auto; min-height: 0; aspect-ratio: 964/400; background: var(--primary) url('/warehouse/campus.webp') right bottom / 199.17% auto no-repeat; margin: auto -16px 0; }
+/* Giữ trọn hình trường và nút đăng xuất. Chỉ danh sách liên kết cuộn khi thiếu chỗ. */
+.brand, .sidebar-foot { flex: none; }
+.campus { flex: none; aspect-ratio: 964/400; background: var(--primary) url('/warehouse/campus.webp') right bottom / 199.17% auto no-repeat; margin: auto -16px 0; }
 .sidebar-foot { margin: 0 -16px; padding: 8px 16px max(10px,env(safe-area-inset-bottom)); background: #0a3d64; }
 .workspace { min-width: 0; }
 .topbar {
@@ -76,7 +80,6 @@ h3 { font-size: 1.04rem; line-height: 1.35; }
 .global-search:hover, .profile:hover { background: #ecf2f7; }
 kbd { font: 500 .75rem Be,sans-serif; margin-left: auto; padding: 3px 7px; background: white; border: 1px solid var(--border); border-radius: 7px; }
 .bell { position: relative; }
-.unread::after { content: ""; position: absolute; width: 11px; height: 11px; border-radius: 50%; top: 7px; right: 9px; background: #ff625c; border: 2px solid white; }
 .profile { position: relative; font-size: .875rem; border-radius: 30px; padding: 4px 8px; margin-right: -8px; }
 .profile:before { content: ""; position: absolute; left: -11px; height: 32px; border-left: 1px solid var(--border); }
 .profile-avatar { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: #dbedf9; color: var(--primary); font-weight: 600; }
@@ -171,9 +174,11 @@ fieldset.unstyled { border: 0; padding: 0; margin: 0; min-width: 0; }
 .error-banner { color: #8a202b; background: #fff1f2; border: 1px solid #efbabf; border-radius: 8px; padding: 10px 12px; }
 .empty-state { text-align: center; color: var(--muted); padding: 25px 14px; }
 .muted { color: var(--muted); }
-.toast-region { position: fixed; bottom: 18px; right: 18px; z-index: 12; width: min(380px, calc(100vw - 36px)); }
+.toast-region { position: fixed; bottom: max(18px,env(safe-area-inset-bottom)); right: 18px; z-index: 8; width: min(380px, calc(100vw - 36px)); }
 .toast { display: flex; gap: 10px; align-items: center; border: 1px solid #acd4c6; background: #f2fcf6; color: #17583c; box-shadow: 0 4px 16px #103a5e14; border-radius: 10px; padding: 7px 8px 7px 13px; font-size: .92rem; }
 .toast > svg { flex: none; }
+.toast span { overflow-wrap: anywhere; }
+@media print { .toast-region { display: none; } }
 .toast .icon-button { margin-left: auto; flex: 0 0 36px; height: 36px; min-height: 36px; }
 
 body:has(dialog[open]) { overflow: hidden; }
@@ -187,6 +192,29 @@ body:has(dialog[open]) { overflow: hidden; }
 .lookup-results small { display: block; color: var(--muted); font-weight: 400; margin-top: 3px; }
 .lookup-results svg { color: var(--primary); flex: none; }
 button:enabled:active { box-shadow: inset 0 0 0 60em #25376014; }
+@media (max-height: 870px) {
+  .brand { margin-block: 18px 4px; }
+  .sidebar nav { margin-block: 12px; }
+  .nav-group + .nav-group { margin-top: 10px; padding-top: 10px; }
+  .nav-link { min-height: clamp(36px, calc(10dvh - 36px), 46px); padding-block: 6px; }
+  .nav-link + .nav-link { margin-top: 2px; }
+}
+@media (max-height: 730px) {
+  .brand { margin-block: 10px 0; }
+  .sidebar nav { margin-block: 8px; }
+  .nav-group-title { margin-bottom: 4px; }
+  .nav-group + .nav-group { margin-top: 6px; padding-top: 6px; }
+  .nav-link { min-height: 36px; padding-block: 5px; }
+  .nav-link + .nav-link { margin-top: 0; }
+  .sidebar-foot { padding-block: 5px max(6px, env(safe-area-inset-bottom)); }
+}
+@media (max-height: 655px) and (max-width: 960px) {
+  .nav-link { min-height: 34px; }
+}
+@media (max-height: 440px) {
+  .sidebar { overflow-y: auto; }
+  .sidebar nav { flex: none; overflow: visible; }
+}
 @media (max-width: 1180px) {
   :root { --sidebar-size: 222px; }
   .nav-link { gap: 9px; padding-inline: 10px; font-size: .85rem; }

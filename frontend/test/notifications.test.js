@@ -4,6 +4,7 @@ import {
   buildNotifications,
   buildReadHistory,
   fetchNotifications,
+  filterVisibleAlerts,
   mergeAlertHistory,
   mergeUnreadCache,
   pruneSeenKeys,
@@ -125,7 +126,8 @@ test('REQUESTER nhận thông báo chuyển trạng thái và đúng mốc thờ
     receipts: sampleReceipts,
   })
   const keys = alerts.map(a => a.key)
-  assert.equal(keys.length, 4)
+  assert.equal(keys.length, 5)
+  assert.ok(keys.some(k => k.startsWith('req-1-PENDING-')), 'người yêu cầu thấy cả phiếu vừa gửi')
   assert.ok(keys.some(k => k.startsWith('req-2-APPROVED-waiting-')))
   assert.ok(keys.some(k => k.startsWith('req-3-APPROVED-issued-21-')))
   assert.ok(keys.some(k => k.startsWith('req-4-REJECTED-')))
@@ -268,4 +270,41 @@ test('2.8: saveSeenKeys và lịch sử đọc hợp nhất dữ liệu mới nh
   const h2 = mergeAlertHistory(h1, [second, first], 2000)
   const combined = buildReadHistory([activeOldSeen], new Set(['req-1-PENDING', 'issue-21-PENDING', 'low-GIFT-01-ep1']), h2)
   assert.deepEqual(combined.map(x => x.key), ['issue-21-PENDING', 'req-1-PENDING', 'low-GIFT-01-ep1'])
+})
+
+test('Khi quản lý duyệt xuất, chủ đề nghị nhận thông báo mới và mở đúng đề nghị', () => {
+  const request = sampleRequests[2]
+  const alerts = issue => buildNotifications({ role: 'REQUESTER', userId: 10, requests: [issue] })
+  const [preparing] = alerts(request)
+  const issueApprovedAt = '2026-12-16T10:45:12Z'
+  const ready = { ...request, issueStatus: 'READY', issueApprovedAt }
+  const [notice] = alerts(ready)
+  assert.notEqual(notice.key, preparing.key)
+  assert.equal(notice.at, Date.parse(issueApprovedAt))
+  assert.match(notice.note, /sẵn sàng bàn giao/)
+  assert.equal(notice.page, 'requests')
+  assert.equal(notice.mode, String(request.id))
+  assert.deepEqual(alerts({ ...ready, requesterId: 45 }), [])
+})
+
+test('Thông báo nhập dùng supplierName và deliveryNote từ StockReceiptDto', () => {
+  const receipt = { id: 15, code: 'PN-0015', supplierName: 'Gốm sứ', deliveryNote: 'GH-15', lines: [] }
+  for (const [role, status] of [['MANAGER', 'PENDING'], ['CLERK', 'APPROVED'], ['CLERK', 'REJECTED']]) {
+    const [row] = buildNotifications({ role, receipts: [{ ...receipt, status, rejectionReason: 'Sai số lượng' }] })
+    assert.equal(row.title, 'Gốm sứ')
+    assert.ok(row.note.includes(status === 'REJECTED' ? 'Sai số lượng' : 'GH-15'))
+    assert.equal(row.mode, '15')
+    assert.equal(row.page, 'receipts')
+  }
+})
+
+test('Lọc lại lịch sử theo phiên và quyền đọc hiện hành trước khi hiển thị', () => {
+  const data = { requests: sampleRequests, receipts: sampleReceipts, items: sampleItems }
+  const manager = buildNotifications({ ...data, role: 'MANAGER', userId: 3 })
+  const visible = filterVisibleAlerts(data, { role: 'REQUESTER', id: 10 })
+  assert.deepEqual(manager.filter(visible), [])
+  assert.equal(visible({ page: 'requests', mode: '6' }), false)
+  assert.equal(visible({ page: 'requests', mode: '1' }), true)
+  assert.equal(visible({ page: 'receipts', mode: '31' }), false)
+  assert.equal(filterVisibleAlerts({}, { role: 'MANAGER', id: 3 })(manager[0]), false)
 })

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useActionFeedback } from '../../useActionFeedback.js'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import { formatTime } from '../requests/requestFormat.js'
@@ -7,7 +8,7 @@ import { RECEIPT_STATUS_LABELS, approveReceipt, getReceipt, rejectReceipt } from
 export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
   const [receipt, setReceipt] = useState(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useActionFeedback()
   const [busy, setBusy] = useState(true)
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
@@ -22,12 +23,12 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
   }, [receiptId])
 
   async function act(run, message) {
-    setBusy(true); setError(''); setNotice('')
+    setBusy(true); setError('')
     try {
       const updated = await run()
       setReceipt(updated)
       setRejecting(false)
-      setNotice(message(updated))
+      notify(message(updated))
       onUpdated?.()
     } catch (err) {
       setError(err.message)
@@ -65,7 +66,7 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
         {canReview && <>
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setRejecting(value => !value)}>Từ chối</button>
           <button type="button" className="btn btn-primary" disabled={busy}
-            onClick={() => act(() => approveReceipt(receipt.id), r => `Đã duyệt ${r.code}. Tồn kho đã cộng số hàng đạt chuẩn.`)}>Duyệt nhập kho</button>
+            onClick={() => act(() => approveReceipt(receipt.id), r => `Đã duyệt ${r.code}. Nhập kho ${r.lines.reduce((sum, line) => sum + line.acceptedQuantity, 0)} sản phẩm đạt chuẩn.`)}>Duyệt nhập kho</button>
         </>}
     </PageHeader>
     <section className="panel request-panel">
@@ -74,7 +75,6 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
       <span role="status" className={'badge ' + receipt.status.toLowerCase()}>{RECEIPT_STATUS_LABELS[receipt.status]}</span>
     </div>
 
-    {notice && <p className="notice success" role="status">{notice}</p>}
     {error && <p className="error-banner" role="alert">{error}</p>}
     {rejecting && <form className="request-filters" onSubmit={event => {
       event.preventDefault()

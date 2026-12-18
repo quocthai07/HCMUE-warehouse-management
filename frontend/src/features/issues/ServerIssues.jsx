@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useActionFeedback } from '../../useActionFeedback.js'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import { getRequest, listRequests } from '../requests/requestApi.js'
@@ -16,7 +17,7 @@ const DAY = 86400000
 // Vai trò lấy từ phiên đăng nhập (/api/auth/me). Máy chủ vẫn kiểm tra quyền ở từng API.
 // mode: rỗng = danh sách phiếu, "new" = chọn đề nghị để lập phiếu, "from-<id BM02>" = lập từ đề nghị, số = chi tiết BM03.
 export default function ServerIssues({ role, mode, navigate }) {
-  const [createdId, setCreatedId] = useState(null)
+  const notify = useActionFeedback()
   const hasRole = Object.hasOwn(roles, role)
   const fromRequest = /^from-([1-9]\d{0,18})$/.exec(mode ?? '')?.[1] ?? null
   const creating = role === 'CLERK' && (mode === 'new' || fromRequest)
@@ -27,11 +28,13 @@ export default function ServerIssues({ role, mode, navigate }) {
   if (creating) {
     return <CreateFromRequest key={fromRequest ?? 'new'} requestId={fromRequest} onPick={next => navigate('issues', next ? 'from-' + next : 'new')}
       onCancel={() => navigate('issues')}
-      onCreated={issue => { const next = documentId(issue.code, 'PX'); setCreatedId(next); navigate('issues', next) }} />
+      onCreated={issue => {
+        notify(`Đã lập phiếu xuất ${issue.code}. Đang chờ quản lý kho duyệt.`)
+        navigate('issues', documentId(issue.code, 'PX'))
+      }} />
   }
   if (id) {
     return <div className="document-page server-issues">
-      {id === createdId && <p role="status" className="notice success">Đã lập phiếu PX-{id.padStart(4, '0')}, đang chờ Quản lý kho duyệt.</p>}
       <StockIssueDetail key={id} issueId={id} role={role} onBack={() => navigate('issues')} />
     </div>
   }

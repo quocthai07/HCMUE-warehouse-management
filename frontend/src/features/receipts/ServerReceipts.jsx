@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useActionFeedback } from '../../useActionFeedback.js'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import { documentId } from '../requests/requestFormat.js'
@@ -13,7 +14,7 @@ const sum = (receipt, key) => receipt.lines.reduce((total, line) => total + line
 export default function ServerReceipts({ role, mode, navigate }) {
   const [receipts, setReceipts] = useState(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useActionFeedback()
   const [reload, setReload] = useState(0)
   const [filters, setFilters] = useState({ search: '', supplier: '', status: '' })
   const creating = mode === 'new' && role === 'CLERK'
@@ -31,13 +32,15 @@ export default function ServerReceipts({ role, mode, navigate }) {
 
   if (creating) {
     return <ReceiptForm onCancel={() => navigate('receipts')}
-      onCreated={created => { setNotice(`Đã lập ${created.code}, chờ quản lý kho duyệt.`); navigate('receipts', documentId(created.code, 'PN')) }} />
+      onCreated={created => {
+        notify(`Đã lập phiếu nhập ${created.code}. Đang chờ quản lý kho duyệt.`)
+        navigate('receipts', documentId(created.code, 'PN'))
+      }} />
   }
   if (selectedId) {
     return <div className="document-page">
-      {notice && <p className="notice success" role="status">{notice}</p>}
       <ReceiptDetail key={selectedId} receiptId={selectedId} role={role}
-        onBack={() => { setNotice(''); navigate('receipts') }} onUpdated={() => setReload(v => v + 1)} />
+        onBack={() => navigate('receipts')} onUpdated={() => setReload(v => v + 1)} />
     </div>
   }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useActionFeedback } from '../../useActionFeedback.js'
 import { listRequests } from './requestApi.js'
 import { REQUEST_ROLE_LABELS, documentId } from './requestFormat.js'
 import PageHeader from '../../PageHeader.jsx'
@@ -14,7 +15,7 @@ export default function ServerRequests({ role, username, mode, navigate, onOpenI
   const [requests, setRequests] = useState([])
   const [loadedKey, setLoadedKey] = useState(null)
   const [error, setError] = useState(null)
-  const [createdNotice, setCreatedNotice] = useState('')
+  const notify = useActionFeedback()
   const [reload, setReload] = useState(0)
 
   const hasRole = Object.hasOwn(REQUEST_ROLE_LABELS, role)
@@ -69,12 +70,6 @@ export default function ServerRequests({ role, username, mode, navigate, onOpenI
 
   return (
     <div className="document-page">
-      {createdNotice && (
-        <p role="status" className="doc-info-note">
-          {createdNotice}
-        </p>
-      )}
-
       {!creating && !clerk && !requester && <PageHeader title="Đề nghị cấp quà" note="Lập, tra cứu và xét duyệt đề nghị cấp quà." />}
       {creating ? (
         <CreateStockRequestForm
@@ -83,9 +78,8 @@ export default function ServerRequests({ role, username, mode, navigate, onOpenI
           onCancel={() => goTo('')}
           onCreated={created => {
             const newId = documentId(created.code, 'DX')
-            if (requester) return goTo('sent-' + newId)
-            setCreatedNotice(`Đã lập đề xuất ${created.code} ở trạng thái Chờ duyệt.`)
-            goTo(newId)
+            notify(`Đã gửi đề nghị ${created.code}. Đang chờ quản lý kho duyệt.`)
+            goTo(requester ? 'sent-' + newId : newId)
           }}
         />
       ) : sentId ? (
@@ -106,10 +100,7 @@ export default function ServerRequests({ role, username, mode, navigate, onOpenI
           key={selectedId}
           requestId={selectedId}
           role={role}
-          onBack={() => {
-            setCreatedNotice('')
-            goTo('')
-          }}
+          onBack={() => goTo('')}
           onUpdated={() => setReload(v => v + 1)}
           onOpenIssue={onOpenIssue}
           onCreateIssue={onCreateIssue}
@@ -123,14 +114,8 @@ export default function ServerRequests({ role, username, mode, navigate, onOpenI
           loading={loading}
           error={error}
           role={role}
-          onSelect={id => {
-            setCreatedNotice('')
-            goTo(id)
-          }}
-          onCreate={() => {
-            setCreatedNotice('')
-            goTo('new')
-          }}
+          onSelect={goTo}
+          onCreate={() => goTo('new')}
           onRefresh={() => setReload(v => v + 1)}
           onOpenIssue={onOpenIssue}
         />

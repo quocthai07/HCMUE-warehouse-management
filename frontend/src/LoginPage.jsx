@@ -18,7 +18,7 @@ function rememberedName() {
   }
 }
 
-export default function LoginPage({ onLogin, notice }) {
+export default function LoginPage({ onLogin, notice, signedOut }) {
   const [username, setUsername] = useState(rememberedName)
   const [remember, setRemember] = useState(() => rememberedName() !== '')
   const [showPassword, setShowPassword] = useState(false)
@@ -66,7 +66,7 @@ export default function LoginPage({ onLogin, notice }) {
             <h1>Chào mừng trở lại</h1>
             <p className="muted">Đăng nhập vào kho quà lưu niệm HCMUE.</p>
           </div>
-          {notice && !error && <p className="login-notice" role="status">{notice}</p>}
+          {notice && !error && <p className={signedOut ? 'login-notice success' : 'login-notice'} role="status">{notice}</p>}
 
           <label className="field">
             Tên đăng nhập

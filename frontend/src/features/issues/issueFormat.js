@@ -12,8 +12,13 @@ export function formatTime(iso) {
   return iso.length === 10 ? date.toLocaleDateString('vi-VN', { timeZone: TIME_ZONE })
     : date.toLocaleString('vi-VN', { timeZone: TIME_ZONE })
 }
-export const vietnamNowInput = () => new Date().toLocaleString('sv-SE', { timeZone: TIME_ZONE }).replace(' ', 'T')
+export const vietnamNowInput = (now = new Date()) => now.toLocaleString('sv-SE', { timeZone: TIME_ZONE }).replace(' ', 'T')
 export const toVietnamIso = value => (value.length === 16 ? value + ':00' : value) + '+07:00'
+
+// Giữ cả mili giây cho giá trị mặc định nếu mở form ngay trong giây vừa duyệt.
+export function initialDeparture(now = new Date()) {
+  return { input: vietnamNowInput(now), iso: now.toISOString() }
+}
 
 export function documentId(value, prefix) {
   const id = String(value).trim().toUpperCase().replace(new RegExp('^' + prefix + '-'), '').replace(/^0+/, '')

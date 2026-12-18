@@ -1,3 +1,4 @@
+import { usePrintPreview } from '../../useActionFeedback.js'
 import { useEffect, useState } from 'react'
 import { readInventory } from '../../api.js'
 import Icon from '../../Icon.jsx'
@@ -21,6 +22,7 @@ const COPY = {
 // Quản lý kho · 03 Nhập hàng / 04 Xuất hàng: phiếu có đơn giá theo bản thiết kế.
 // shortcut: máy chủ chỉ cho thủ kho lập phiếu (BM03/BM04) và chưa có trường đơn giá nên nút Lưu bị khóa; mở khi có API.
 export default function PricedDocumentForm({ type, user, onBack }) {
+  const printPreview = usePrintPreview()
   const copy = COPY[type]
   const [items, setItems] = useState([])
   const [error, setError] = useState('')
@@ -43,7 +45,7 @@ export default function PricedDocumentForm({ type, user, onBack }) {
     <PageHeader title={copy.page} note={copy.title}>
       {onBack && <button type="button" className="btn btn-secondary" onClick={onBack}><Icon name="back" size={18} />Danh sách</button>}
       <button type="button" className="btn btn-secondary" onClick={reset}><Icon name="plus" size={18} />Phiếu mới</button>
-      <button type="button" className="btn btn-secondary" onClick={() => window.print()}><Icon name="report" size={18} />In phiếu</button>
+      <button type="button" className="btn btn-secondary" onClick={printPreview}><Icon name="report" size={18} />In phiếu</button>
       <button className="btn btn-primary" disabled aria-describedby="priced-unsupported"><Icon name="save" size={18} />{copy.save}</button>
     </PageHeader>
 

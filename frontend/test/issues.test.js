@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyAction, createInitialState, reportRows } from '../src/warehouse.js'
 import { createIssue, approveIssue, completeIssue, getIssue } from '../src/features/issues/issueApi.js'
-import { documentId, lineErrors, issueRole, toVietnamIso } from '../src/features/issues/issueFormat.js'
+import { documentId, lineErrors, issueRole, toVietnamIso, initialDeparture } from '../src/features/issues/issueFormat.js'
 
 const create = {
   kind: 'createDocument',
@@ -97,4 +97,12 @@ test('Bốn API gửi đúng đường dẫn, Bearer và JSON, giữ chi tiết 
   await assert.rejects(approveIssue(4), err => err.status === 409 && err.code === 'INSUFFICIENT_STOCK' && lineErrors(err).LY === 'Cần 5, còn 2')
   fetch.mock.mockImplementation(async () => new Response('<html></html>'))
   await assert.rejects(getIssue(4), /định dạng/)
+})
+
+test('Giờ rời kho mặc định giữ thời điểm chính xác khi vừa duyệt xuất', () => {
+  const now = new Date('2026-12-18T04:15:42.567Z')
+  const departure = initialDeparture(now)
+  assert.equal(departure.input, '2026-12-18T11:15:42')
+  assert.equal(Date.parse(departure.iso), now.getTime())
+  assert.equal(toVietnamIso('2026-12-18T11:16:05'), '2026-12-18T11:16:05+07:00')
 })

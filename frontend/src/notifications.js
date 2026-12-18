@@ -79,6 +79,7 @@ export function mergeAlertHistory(existingHistory, markedItems, now = Date.now()
     if (!item?.key) continue
     byKey.set(item.key, {
       key: item.key,
+      role: item.role,
       icon: item.icon,
       title: item.title,
       code: item.code,
@@ -216,6 +217,21 @@ export function buildReadHistory(activeItems, seenKeys, storedHistory) {
     .slice(0, MAX_HISTORY)
 }
 
+// Dữ liệu đọc từ bộ nhớ trình duyệt chỉ được hiện nếu phiên hiện tại vẫn đọc được chứng từ.
+export function filterVisibleAlerts({ requests = [], receipts = [], items = [] }, { role, id }) {
+  const allowed = new Set()
+  const staff = STAFF.includes(role)
+  for (const request of requests) {
+    if (staff || (role === 'REQUESTER' && request.requesterId === id)) allowed.add('requests/' + request.id)
+    if (staff && request.issueId != null) allowed.add('issues/' + request.issueId)
+  }
+  if (staff) {
+    for (const receipt of receipts) allowed.add('receipts/' + receipt.id)
+    for (const item of items) allowed.add('inventory/sku-' + item.sku)
+  }
+  return item => (!item.role || item.role === role) && allowed.has(item.page + '/' + item.mode)
+}
+
 function timestampOf(value) {
   if (!value) return 0
   const time = Date.parse(value)
@@ -263,8 +279,20 @@ export function buildNotifications({
         mode: String(request.id),
         at,
       })
-    } else if (role === 'REQUESTER' && request.requesterId === userId && request.status !== 'PENDING') {
-      if (request.status === 'APPROVED' && request.issueId == null) {
+    } else if (role === 'REQUESTER' && request.requesterId === userId) {
+      if (request.status === 'PENDING') {
+        const at = timestampOf(request.createdAt)
+        docAlerts.push({
+          key: `req-${request.id}-PENDING-${at}`,
+          icon: 'request',
+          title: request.purpose,
+          code: request.code,
+          note: 'Đã gửi đề nghị · chờ quản lý kho duyệt',
+          page: 'requests',
+          mode: String(request.id),
+          at,
+        })
+      } else if (request.status === 'APPROVED' && request.issueId == null) {
         const at = timestampOf(request.reviewedAt || request.createdAt)
         docAlerts.push({
           key: `req-${request.id}-APPROVED-waiting-${at}`,
@@ -272,6 +300,18 @@ export function buildNotifications({
           title: request.purpose,
           code: request.code,
           note: `Đề xuất đã được duyệt · chờ thủ kho lập phiếu xuất`,
+          page: 'requests',
+          mode: String(request.id),
+          at,
+        })
+      } else if (request.status === 'APPROVED' && request.issueId != null && request.issueStatus === 'READY') {
+        const at = timestampOf(request.issueApprovedAt || request.issueCreatedAt || request.reviewedAt)
+        docAlerts.push({
+          key: `req-${request.id}-READY-${request.issueId}-${at}`,
+          icon: 'outbound',
+          title: request.purpose,
+          code: request.code,
+          note: `Phiếu xuất ${formatIssueCode(request.issueId)} đã duyệt · sẵn sàng bàn giao cho ${request.receiver}`,
           page: 'requests',
           mode: String(request.id),
           at,
@@ -385,9 +425,9 @@ export function buildNotifications({
         docAlerts.push({
           key: `receipt-${receipt.id}-PENDING-${at}`,
           icon: 'inbox',
-          title: receipt.supplier || 'Phiếu nhập kho',
+          title: receipt.supplierName || receipt.supplier || 'Phiếu nhập kho',
           code: receipt.code,
-          note: `Phiếu nhập mới chờ duyệt · ${receipt.deliveryDocNo || `${receipt.lines?.length ?? 0} dòng`}`,
+          note: `Phiếu nhập mới chờ duyệt · ${receipt.deliveryNote || receipt.deliveryDocNo || `${receipt.lines?.length ?? 0} dòng`}`,
           page: 'receipts',
           mode: String(receipt.id),
           at,
@@ -397,9 +437,9 @@ export function buildNotifications({
         docAlerts.push({
           key: `receipt-${receipt.id}-APPROVED-${at}`,
           icon: 'inbox',
-          title: receipt.supplier || 'Phiếu nhập kho',
+          title: receipt.supplierName || receipt.supplier || 'Phiếu nhập kho',
           code: receipt.code,
-          note: `Phiếu nhập đã được duyệt cộng tồn · ${receipt.deliveryDocNo || `${receipt.lines?.length ?? 0} dòng`}`,
+          note: `Phiếu nhập đã được duyệt cộng tồn · ${receipt.deliveryNote || receipt.deliveryDocNo || `${receipt.lines?.length ?? 0} dòng`}`,
           page: 'receipts',
           mode: String(receipt.id),
           at,
@@ -409,7 +449,7 @@ export function buildNotifications({
         docAlerts.push({
           key: `receipt-${receipt.id}-REJECTED-${at}`,
           icon: 'inbox',
-          title: receipt.supplier || 'Phiếu nhập kho',
+          title: receipt.supplierName || receipt.supplier || 'Phiếu nhập kho',
           code: receipt.code,
           note: `Phiếu nhập bị từ chối${receipt.rejectionReason ? ' · ' + receipt.rejectionReason : ''}`,
           page: 'receipts',
@@ -440,7 +480,7 @@ export function buildNotifications({
         })
     : []
 
-  return [...docAlerts, ...stockAlerts]
+  return [...docAlerts, ...stockAlerts].map(item => ({ ...item, role }))
 }
 
 export async function fetchNotifications({ role, userId, signal, cache = {} }) {
@@ -549,6 +589,7 @@ export async function fetchNotifications({ role, userId, signal, cache = {} }) {
     })
   }
 
+  if (signal?.aborted) throw signal.reason
   let lowStockEpisodes = {}
   if (staff && itemsRes.status === 'fulfilled') {
     const prevLowState = readLowStockState(userId)

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
-import { ISSUE_STATUS_LABELS, toVietnamIso, vietnamNowInput } from './issueFormat.js'
+import { ISSUE_STATUS_LABELS, toVietnamIso, initialDeparture } from './issueFormat.js'
 import IssueError from './IssueError.jsx'
 
 // Xác nhận bàn giao BM03 (frame "Thủ kho · 09"): giao đủ số duyệt, ký nhận, ghi thời điểm rời kho.
@@ -11,11 +11,11 @@ export default function HandoverForm({ issue, busy, error, errors, onBack, onSub
   const [signed, setSigned] = useState(false)
   const [left, setLeft] = useState(false)
   const [condition, setCondition] = useState('')
-  const [leftAt, setLeftAt] = useState(() => vietnamNowInput().slice(0, 16))
+  const [leftAt, setLeftAt] = useState(initialDeparture)
   const full = issue.lines.map((line, i) => Number(issued[i]) === line.approvedQuantity)
   const mismatched = full.includes(false)
   const total = issue.lines.reduce((sum, line) => sum + line.approvedQuantity, 0)
-  const ready = !busy && !mismatched && delivered && signed && left && condition.trim() && leftAt
+  const ready = !busy && !mismatched && delivered && signed && left && condition.trim() && leftAt.input
 
   function handleSubmit(event) {
     event.preventDefault()
@@ -25,7 +25,7 @@ export default function HandoverForm({ issue, busy, error, errors, onBack, onSub
       signedReceipt: signed,
       conditionNote: condition.trim(),
       notes: null,
-      leftAt: toVietnamIso(leftAt),
+      leftAt: leftAt.iso,
       lines: issue.lines.map((line, i) => ({ sku: line.sku, issuedQuantity: Number(issued[i]) })),
     })
   }
@@ -42,7 +42,7 @@ export default function HandoverForm({ issue, busy, error, errors, onBack, onSub
         <label className="field">Đề nghị gốc<input readOnly value={issue.requestCode} /></label>
         <label className="field">Người nhận hàng<input readOnly value={issue.receiver} /></label>
         <label className="field">Thời điểm rời kho *
-          <input type="datetime-local" required value={leftAt} onChange={e => setLeftAt(e.target.value)} />
+          <input type="datetime-local" step="1" required value={leftAt.input} onChange={e => setLeftAt({ input: e.target.value, iso: toVietnamIso(e.target.value) })} />
         </label>
         <label className="field doc-wide">Tình trạng hàng khi giao *
           <input required maxLength={200} placeholder="Ví dụ: Đủ hàng, đúng quy cách, không hư hỏng" value={condition} onChange={e => setCondition(e.target.value)} />

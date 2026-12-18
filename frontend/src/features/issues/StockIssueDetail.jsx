@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useActionFeedback } from '../../useActionFeedback.js'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import { approveIssue, completeIssue, getIssue } from './issueApi.js'
@@ -9,6 +10,7 @@ import HandoverForm from './HandoverForm.jsx'
 import './issues.css'
 
 export default function StockIssueDetail({ issueId, role, onBack }) {
+  const notify = useActionFeedback()
   const [issue, setIssue] = useState(null)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(true)
@@ -38,7 +40,10 @@ export default function StockIssueDetail({ issueId, role, onBack }) {
     setBusy(true)
     setError(null)
     try {
-      setIssue(await action())
+      const updated = await action()
+      setIssue(updated)
+      if (updated.status === 'READY') notify(`Đã duyệt phiếu xuất ${updated.code}. Thủ kho có thể bàn giao.`)
+      if (updated.status === 'COMPLETED') notify(`Đã bàn giao ${updated.code}. Tồn kho và số lượng giữ chỗ đã được cập nhật.`)
     } catch (err) {
       setError(err)
     } finally {
