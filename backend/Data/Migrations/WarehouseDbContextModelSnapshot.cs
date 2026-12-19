@@ -321,11 +321,25 @@ namespace WarehouseManagement.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("created_by_id");
 
+                    b.Property<string>("DeliveredBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("delivered_by");
+
+                    b.Property<DateOnly?>("DeliveredOn")
+                        .HasColumnType("date")
+                        .HasColumnName("delivered_on");
+
                     b.Property<string>("DeliveryNote")
                         .IsRequired()
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)")
                         .HasColumnName("delivery_note");
+
+                    b.Property<string>("DiscrepancyReason")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("discrepancy_reason");
 
                     b.Property<string>("IsolationArea")
                         .HasMaxLength(120)
@@ -358,6 +372,10 @@ namespace WarehouseManagement.Data.Migrations
                         .HasDefaultValue("PENDING")
                         .HasColumnName("status");
 
+                    b.Property<long?>("SupplierId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("supplier_id");
+
                     b.Property<string>("SupplierName")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -370,13 +388,15 @@ namespace WarehouseManagement.Data.Migrations
 
                     b.HasIndex("ReviewedById");
 
+                    b.HasIndex("SupplierId");
+
                     b.ToTable("stock_receipts", null, t =>
                         {
-                            t.HasCheckConstraint("ck_stock_receipts_rejection_reason", "status <> 'REJECTED' OR coalesce(rejection_reason, '') ~ '[^[:space:]]'");
+                            t.HasCheckConstraint("ck_stock_receipts_rejection_reason", "status NOT IN ('REJECTED', 'NEEDS_INFO') OR coalesce(rejection_reason, '') ~ '[^[:space:]]'");
 
                             t.HasCheckConstraint("ck_stock_receipts_reviewer", "reviewed_by_id <> created_by_id");
 
-                            t.HasCheckConstraint("ck_stock_receipts_status", "status IN ('PENDING', 'APPROVED', 'REJECTED')");
+                            t.HasCheckConstraint("ck_stock_receipts_status", "status IN ('PENDING', 'NEEDS_INFO', 'APPROVED', 'REJECTED')");
                         });
                 });
 
@@ -413,8 +433,102 @@ namespace WarehouseManagement.Data.Migrations
 
                     b.ToTable("stock_receipt_lines", null, t =>
                         {
-                            t.HasCheckConstraint("ck_stock_receipt_lines_quantity", "document_quantity > 0 AND accepted_quantity >= 0 AND damaged_quantity >= 0 AND received_quantity = accepted_quantity + damaged_quantity AND received_quantity <= document_quantity");
+                            t.HasCheckConstraint("ck_stock_receipt_lines_quantity", "document_quantity > 0 AND accepted_quantity >= 0 AND damaged_quantity >= 0 AND received_quantity = accepted_quantity + damaged_quantity");
                         });
+                });
+
+            modelBuilder.Entity("WarehouseManagement.Modules.StockReceipts.StockReceiptReconciliation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("ActionTaken")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("action_taken");
+
+                    b.Property<string>("ContactName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("contact_name");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("outcome");
+
+                    b.Property<long>("ReceiptId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("receipt_id");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<long>("RecordedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("recorded_by_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordedById");
+
+                    b.HasIndex("ReceiptId", "RecordedAt");
+
+                    b.ToTable("stock_receipt_reconciliations", (string)null);
+                });
+
+            modelBuilder.Entity("WarehouseManagement.Modules.StockReceipts.Supplier", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("address");
+
+                    b.Property<string>("ContactName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("contact_name");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("phone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("suppliers", (string)null);
                 });
 
             modelBuilder.Entity("WarehouseManagement.Modules.StockRequests.StockRequest", b =>
@@ -634,6 +748,11 @@ namespace WarehouseManagement.Data.Migrations
                         .WithMany()
                         .HasForeignKey("ReviewedById")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("WarehouseManagement.Modules.StockReceipts.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("WarehouseManagement.Modules.StockReceipts.StockReceiptLine", b =>
@@ -647,6 +766,21 @@ namespace WarehouseManagement.Data.Migrations
                     b.HasOne("WarehouseManagement.Modules.Inventory.Item", null)
                         .WithMany()
                         .HasForeignKey("Sku")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WarehouseManagement.Modules.StockReceipts.StockReceiptReconciliation", b =>
+                {
+                    b.HasOne("WarehouseManagement.Modules.StockReceipts.StockReceipt", null)
+                        .WithMany("Reconciliations")
+                        .HasForeignKey("ReceiptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WarehouseManagement.Modules.Auth.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecordedById")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -712,6 +846,8 @@ namespace WarehouseManagement.Data.Migrations
             modelBuilder.Entity("WarehouseManagement.Modules.StockReceipts.StockReceipt", b =>
                 {
                     b.Navigation("Lines");
+
+                    b.Navigation("Reconciliations");
                 });
 
             modelBuilder.Entity("WarehouseManagement.Modules.StockRequests.StockRequest", b =>

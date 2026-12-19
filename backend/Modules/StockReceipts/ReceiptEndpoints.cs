@@ -36,6 +36,31 @@ public static class ReceiptEndpoints
                     Results.Ok(await service.RejectAsync(receiptId, body, user.ActorId(), ct)))
             .RequireAuthorization(p => p.RequireRole("MANAGER"));
 
+        api.MapPost("/receipts/{receiptId:long}/request-info",
+                async (long receiptId, RejectStockReceiptRequest body, ClaimsPrincipal user, StockReceiptService service, CancellationToken ct) =>
+                    Results.Ok(await service.RequestInfoAsync(receiptId, body, user.ActorId(), ct)))
+            .RequireAuthorization(p => p.RequireRole("MANAGER"));
+
+        api.MapPost("/receipts/{receiptId:long}/resubmit",
+                async (long receiptId, CreateStockReceiptRequest body, ClaimsPrincipal user, StockReceiptService service, CancellationToken ct) =>
+                    Results.Ok(await service.ResubmitAsync(receiptId, body, user.ActorId(), ct)))
+            .RequireAuthorization(p => p.RequireRole("CLERK"));
+
+        api.MapPost("/receipts/{receiptId:long}/reconcile",
+                async (long receiptId, ReconcileStockReceiptRequest body, ClaimsPrincipal user, StockReceiptService service, CancellationToken ct) =>
+                    Results.Ok(await service.ReconcileAsync(receiptId, body, user.ActorId(), ct)))
+            .RequireAuthorization(p => p.RequireRole("CLERK"));
+
+        var suppliers = api.MapGroup("/suppliers").RequireAuthorization(p => p.RequireRole("CLERK", "MANAGER"));
+        suppliers.MapGet("", (string? query, SupplierService service, CancellationToken ct) => service.ListAsync(query, ct));
+        suppliers.MapPost("", async (SaveSupplierRequest body, SupplierService service, CancellationToken ct) =>
+        {
+            var supplier = await service.CreateAsync(body, ct);
+            return Results.Created($"/api/suppliers/{supplier.Id}", supplier);
+        });
+        suppliers.MapPut("/{supplierId:long}", (long supplierId, SaveSupplierRequest body, SupplierService service, CancellationToken ct) =>
+            service.UpdateAsync(supplierId, body, ct));
+
         return api;
     }
 }

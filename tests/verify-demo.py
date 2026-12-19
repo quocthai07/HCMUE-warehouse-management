@@ -9,7 +9,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -267,6 +267,75 @@ def check_fixture(env, folder):
         check_stock(url, clerk, (2, 1, 1, True), (4, 0, 4, False))
         rejected(env, f"UPDATE stock_issues SET rejection_reason=NULL WHERE id={issue['id']}", "23514")
         print(f"PASS  {issue['code']} NEEDS_INFO -> resubmit -> REJECTED, BM02 stays APPROVED holding 1 mug", flush=True)
+        check_receipts(env, url, clerk, manager)
+
+
+def check_receipts(env, url, clerk, manager):
+    """BM04 with suppliers: T20 validation, T21 short/damaged, T35 return-reconcile-resubmit, T22 excess/all damaged/rejected."""
+    supplier = call(url, "/suppliers", "POST", clerk, {"name": "Gốm sứ Minh An", "contactName": "Chị Lan"}, 201)
+    call(url, "/suppliers", "POST", clerk, {"name": " ", "contactName": "X"}, 400)
+    updated = call(url, f"/suppliers/{supplier['id']}", "PUT", manager,
+                   {"name": "Gốm sứ Minh An", "contactName": "Chị Lan", "phone": "0909"})
+    assert updated["phone"] == "0909" and updated["isActive"]
+    assert [s["id"] for s in call(url, "/suppliers?query=minh", token=clerk)] == [supplier["id"]]
+    stopped = call(url, "/suppliers", "POST", manager, {"name": "Ngưng", "contactName": "Y", "isActive": False}, 201)
+
+    today = datetime.now(timezone(timedelta(hours=7))).date()
+    def receipt(lines, **extra):
+        return {"supplierId": supplier["id"], "deliveredBy": "Anh Tú", "deliveredOn": today.isoformat(),
+                "deliveryNote": "GN-01", "discrepancyReason": "Giao thiếu 1, nứt 1", "isolationArea": "Kệ A",
+                "lines": [dict(zip(["sku", "documentQuantity", "receivedQuantity", "acceptedQuantity", "damagedQuantity"], l))
+                          for l in lines], **extra}
+    damaged_before = sql(env, "SELECT string_agg(damaged::text, ',' ORDER BY sku) FROM items")
+    short = receipt([("LY-SU", 6, 5, 4, 1)])
+    for bad in [{**short, "supplierId": None}, {**short, "supplierId": stopped["id"]}, {**short, "isolationArea": None},
+                {**short, "discrepancyReason": None}, {**short, "deliveredOn": (today + timedelta(days=1)).isoformat()},
+                receipt([("LY-SU", 6, 5, 4, 2)]), receipt([("LY-SU", 6, 5, 4, 1), ("LY-SU", 1, 1, 1, 0)])]:
+        call(url, "/receipts", "POST", clerk, bad, 400)
+
+    created = call(url, "/receipts", "POST", clerk, short, 201)
+    path = f"/receipts/{created['id']}"
+    line = created["lines"][0]
+    assert (created["supplierName"], created["deliveredOn"]) == ("Gốm sứ Minh An", today.isoformat())
+    assert (line["shortQuantity"], line["excessQuantity"], line["damagedQuantity"]) == (1, 0, 1)
+    call(url, path + "/request-info", "POST", manager, {"reason": ""}, 400)
+    returned = call(url, path + "/request-info", "POST", manager, {"reason": "Chưa rõ chênh lệch"})
+    assert (returned["status"], returned["rejectionReason"]) == ("NEEDS_INFO", "Chưa rõ chênh lệch")
+    assert call(url, path + "/approve", "POST", manager, status=409)["code"] == "INVALID_STATE"
+    occurred = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    reconcile = {"contactName": "Đại diện giao hàng", "occurredAt": occurred,
+                 "outcome": "Hai bên xác nhận thiếu 1, lỗi 1", "actionTaken": "Cách ly, hẹn bổ sung chứng từ"}
+    call(url, path + "/reconcile", "POST", clerk, {**reconcile, "occurredAt": occurred[:19]}, 400)
+    call(url, path + "/reconcile", "POST", manager, reconcile, 403)
+    noted = call(url, path + "/reconcile", "POST", clerk, reconcile)
+    assert [r["contactName"] for r in noted["reconciliations"]] == ["Đại diện giao hàng"]
+    call(url, path + "/resubmit", "POST", manager, short, 403)
+    again = call(url, path + "/resubmit", "POST", clerk, {**short, "notes": "Đã đối soát với NCC"})
+    assert (again["status"], again["code"], again["notes"]) == ("PENDING", created["code"], "Đã đối soát với NCC")
+    check_stock(url, clerk, (2, 1, 1, True), (4, 0, 4, False))
+    assert call(url, path + "/approve", "POST", manager)["status"] == "APPROVED"
+    assert call(url, path + "/approve", "POST", manager, status=409)["code"] == "INVALID_STATE"
+    assert call(url, path + "/reconcile", "POST", clerk, reconcile, 409)["code"] == "INVALID_STATE"
+    check_stock(url, clerk, (6, 1, 5, False), (4, 0, 4, False))
+    print(f"PASS  {created['code']} 6/5/4/1: short 1 apart from damaged 1, returned, reconciled, resubmitted, +4 once", flush=True)
+
+    excess = call(url, "/receipts", "POST", clerk, receipt([("SO-TAY", 6, 7, 7, 0)], discrepancyReason="Giao thừa 1"), 201)
+    assert excess["lines"][0]["excessQuantity"] == 1
+    broken = call(url, "/receipts", "POST", clerk, receipt([("LY-SU", 2, 2, 0, 2)], discrepancyReason="Vỡ hết"), 201)
+    refused = call(url, "/receipts", "POST", clerk, receipt([("SO-TAY", 3, 3, 3, 0)]), 201)
+    for item in [excess, broken]:
+        assert call(url, f"/receipts/{item['id']}/approve", "POST", manager)["status"] == "APPROVED"
+    refused_path = f"/receipts/{refused['id']}"
+    for lines in [[("LY-SU", 3, 3, 3, 0)], [("LY-SU", 3, 3, 3, 0), ("SO-TAY", 1, 1, 1, 0)]]:
+        call(url, refused_path + "/request-info", "POST", manager, {"reason": "Sửa dòng"})
+        edited = call(url, refused_path + "/resubmit", "POST", clerk, receipt(lines))
+        assert [l["sku"] for l in edited["lines"]] == [l[0] for l in lines]
+    assert call(url, refused_path + "/reject", "POST", manager, {"reason": "Sai chứng từ"})["status"] == "REJECTED"
+    check_stock(url, clerk, (6, 1, 5, False), (11, 0, 11, False))
+    before = [int(n) for n in damaged_before.split(",")]
+    assert sql(env, "SELECT string_agg(damaged::text, ',' ORDER BY sku) FROM items") == f"{before[0] + 3},{before[1]}"
+    rejected(env, f"UPDATE stock_receipt_lines SET received_quantity=9 WHERE receipt_id={excess['id']}", "23514")
+    print("PASS  BM04 excess 6/7 adds 7, all-damaged adds 0 good, rejected adds nothing, damaged kept apart", flush=True)
 
 
 def main():
