@@ -38,7 +38,6 @@ public class StockIssueConfiguration : IEntityTypeConfiguration<StockIssue>
         builder.Property(x => x.CompletedAt).HasColumnName("completed_at");
         builder.Property(x => x.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(250);
 
-        // RBTV5: BM02 có tối đa một BM03.
         builder.HasIndex(x => x.RequestId).IsUnique();
         builder.HasOne(x => x.Request).WithOne()
             .HasForeignKey<StockIssue>(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);

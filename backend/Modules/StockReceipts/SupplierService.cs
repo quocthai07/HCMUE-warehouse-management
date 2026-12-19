@@ -4,7 +4,6 @@ using WarehouseManagement.Data;
 
 namespace WarehouseManagement.Modules.StockReceipts;
 
-/// <summary>Danh mục nhà cung cấp cho thủ kho và quản lý.</summary>
 public sealed class SupplierService(WarehouseDbContext db)
 {
     public async Task<List<SupplierDto>> ListAsync(string? query, CancellationToken ct)

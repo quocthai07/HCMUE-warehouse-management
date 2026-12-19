@@ -5,7 +5,6 @@ namespace WarehouseManagement.Modules.StockIssues;
 
 public static class IssueEndpoints
 {
-    /// <summary>Gọi trên nhóm <c>/api</c> đã yêu cầu xác thực JWT.</summary>
     public static IEndpointRouteBuilder MapIssueEndpoints(this IEndpointRouteBuilder api)
     {
         api.MapPost("/requests/{requestId:long}/issues",

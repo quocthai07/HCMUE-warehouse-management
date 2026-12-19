@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace WarehouseManagement.Modules.StockReceipts;
 
-/// <summary>Nhà cung cấp của BM04. Ngưng hợp tác bằng IsActive, không xóa để giữ lịch sử phiếu nhập.</summary>
 public class Supplier
 {
     public long Id { get; set; }

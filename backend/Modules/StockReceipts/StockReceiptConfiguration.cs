@@ -47,7 +47,6 @@ public class StockReceiptLineConfiguration : IEntityTypeConfiguration<StockRecei
 {
     public void Configure(EntityTypeBuilder<StockReceiptLine> builder)
     {
-        // RBTV6: thực nhận = đạt chuẩn + lỗi, các số không âm. Thực nhận có thể vượt chứng từ (giao thừa).
         builder.ToTable("stock_receipt_lines", t => t.HasCheckConstraint("ck_stock_receipt_lines_quantity",
             "document_quantity > 0 AND accepted_quantity >= 0 AND damaged_quantity >= 0 " +
             "AND received_quantity = accepted_quantity + damaged_quantity"));

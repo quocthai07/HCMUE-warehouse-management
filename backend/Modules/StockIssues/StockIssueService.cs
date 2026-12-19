@@ -12,7 +12,6 @@ public record LineMismatch(string Sku, int Expected, int Actual);
 
 public class StockIssueService(WarehouseDbContext db, StockService stock)
 {
-    /// <summary>Hàng chờ BM03 cho thủ kho và quản lý, lọc theo trạng thái nếu có.</summary>
     public async Task<List<StockIssueDto>> ListAsync(string? status, CancellationToken ct)
     {
         var query = db.Set<StockIssue>().AsNoTracking().Include(i => i.Request).Include(i => i.Lines);
@@ -29,7 +28,6 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         return issue is null ? null : await ToDtoAsync(issue, ct);
     }
 
-    /// <summary>FR05 · Thủ kho lập BM03 từ BM02 đã duyệt sau khi soạn đủ hàng.</summary>
     public async Task<StockIssueDto> CreateAsync(long requestId, CreateStockIssueRequest body, long actorId, CancellationToken ct)
     {
         if (!body.PreparedInFull) throw BadRequest("Cần xác nhận đã soạn đủ hàng đạt chuẩn.");
@@ -40,7 +38,6 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         var request = await db.Set<StockRequest>().Include(r => r.Lines)
             .FirstOrDefaultAsync(r => r.Id == requestId, ct);
 
-        // Thủ kho chỉ xem được BM02 đã duyệt hoặc hoàn tất, phiếu khác coi như không có.
         if (request is null || request.Status is not (StockRequestStatus.Approved or StockRequestStatus.Completed))
             throw NotFound("Không tìm thấy đề xuất.");
         if (await db.Set<StockIssue>().AnyAsync(i => i.RequestId == requestId, ct))
@@ -74,12 +71,10 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         return await ToDtoAsync(issue, ct);
     }
 
-    /// <summary>FR06 · Quản lý đối chiếu phiếu gốc và hàng giữ riêng rồi cho phép giao.</summary>
     public async Task<StockIssueDto> ApproveAsync(long issueId, long actorId, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var issue = await LockIssueAsync(issueId, ct);
-        // Cùng thứ tự với BM02: kiểm tra quyền trên phiếu trước, rồi mới đến trạng thái.
         if (issue.CreatedById == actorId)
             throw new ApiException(403, "Không được tự duyệt phiếu mình lập.");
         if (issue.Status != StockIssueStatus.Pending)
@@ -92,15 +87,12 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         return await ToDtoAsync(issue, ct);
     }
 
-    /// <summary>UC05 · Quản lý từ chối BM03. BM02 vẫn APPROVED và giữ nguyên phần giữ (D01 tắt).</summary>
     public Task<StockIssueDto> RejectAsync(long issueId, ReviewStockIssueRequest body, long actorId, CancellationToken ct) =>
         ReviewAsync(issueId, body, actorId, "Lý do từ chối", (issue, reason) => issue.Reject(reason), ct);
 
-    /// <summary>UC05 · Quản lý trả BM03 để thủ kho bổ sung. Không đổi tồn.</summary>
     public Task<StockIssueDto> RequestInfoAsync(long issueId, ReviewStockIssueRequest body, long actorId, CancellationToken ct) =>
         ReviewAsync(issueId, body, actorId, "Lý do trả bổ sung", (issue, reason) => issue.RequestInfo(reason), ct);
 
-    /// <summary>Thủ kho lập phiếu đối chiếu lại hàng đã soạn và gửi BM03 đang trả bổ sung về chờ duyệt, giữ nguyên mã.</summary>
     public async Task<StockIssueDto> ResubmitAsync(long issueId, CreateStockIssueRequest body, long actorId, CancellationToken ct)
     {
         if (!body.PreparedInFull) throw BadRequest("Cần xác nhận đã soạn đủ hàng đạt chuẩn.");
@@ -143,13 +135,11 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         return await ToDtoAsync(issue, ct);
     }
 
-    /// <summary>FR07 · Thủ kho xác nhận giao đủ. Trừ tồn và hoàn tất cả hai phiếu đúng một lần.</summary>
     public async Task<StockIssueDto> CompleteAsync(long issueId, CompleteStockIssueRequest body, long actorId, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var issue = await LockIssueAsync(issueId, ct);
 
-        // Gửi lại sau khi đã hoàn tất: trả dữ liệu cũ, không trừ tồn lần hai.
         if (issue.Status == StockIssueStatus.Completed) return await ToDtoAsync(issue, ct);
         if (issue.Status != StockIssueStatus.Ready)
             throw Conflict(ErrorCodes.InvalidState, "Phiếu xuất chưa được phép bàn giao.");
@@ -172,7 +162,6 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         foreach (var line in issue.Lines)
             line.IssuedQuantity = line.ApprovedQuantity;
         issue.Request.Status = StockRequestStatus.Completed;
-        // Npgsql chỉ ghi timestamptz với offset 0.
         issue.Complete(actorId, conditionNote, notes, leftAt.ToUniversalTime(), now);
 
         await db.SaveChangesAsync(ct);
@@ -180,7 +169,6 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         return await ToDtoAsync(issue, ct);
     }
 
-    /// <summary>Khóa BM02 rồi BM03 theo thứ tự chung, đọc lại cả hai sau khi khóa.</summary>
     async Task<StockIssue> LockIssueAsync(long issueId, CancellationToken ct)
     {
         var requestId = await db.Set<StockIssue>().Where(i => i.Id == issueId)
@@ -194,7 +182,6 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
             .FirstAsync(i => i.Id == issueId, ct);
     }
 
-    /// <summary>Dòng bất biến của BM02 đang APPROVED là căn cứ giữ riêng, BM03 phải khớp từng dòng.</summary>
     static Dictionary<string, int> ApprovedLinesOf(StockIssue issue)
     {
         if (issue.Request.Status != StockRequestStatus.Approved)
@@ -244,7 +231,6 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
             .Select(sku => new LineMismatch(sku, expected.GetValueOrDefault(sku), actual.GetValueOrDefault(sku)))
             .ToList();
 
-    // timestamptz lưu đến micro giây, làm tròn trước để phản hồi lần đầu và lần gửi lại giống nhau.
     static DateTimeOffset Now()
     {
         var now = DateTimeOffset.UtcNow;

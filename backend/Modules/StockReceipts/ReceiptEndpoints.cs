@@ -5,7 +5,6 @@ namespace WarehouseManagement.Modules.StockReceipts;
 
 public static class ReceiptEndpoints
 {
-    /// <summary>Gọi trên nhóm <c>/api</c> đã yêu cầu xác thực JWT.</summary>
     public static IEndpointRouteBuilder MapReceiptEndpoints(this IEndpointRouteBuilder api)
     {
         api.MapGet("/receipts", (StockReceiptService service, CancellationToken ct) => service.ListAsync(ct))

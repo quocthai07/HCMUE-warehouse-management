@@ -6,7 +6,6 @@ using WarehouseManagement.Modules.Inventory;
 
 namespace WarehouseManagement.Modules.StockReceipts;
 
-/// <summary>UC08 · BM04: thủ kho lập phiếu nhập, quản lý duyệt thì mới cộng tồn hàng đạt và ghi hàng lỗi.</summary>
 public sealed class StockReceiptService(WarehouseDbContext db, StockService stock)
 {
     public async Task<List<StockReceiptDto>> ListAsync(CancellationToken ct)
@@ -35,7 +34,6 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
         return (await ToDtosAsync([receipt], ct))[0];
     }
 
-    /// <summary>Thủ kho lập phiếu sửa BM04 đang trả bổ sung và gửi lại cùng mã. Không đổi tồn.</summary>
     public async Task<StockReceiptDto> ResubmitAsync(long receiptId, CreateStockReceiptRequest body, long actorId, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
@@ -49,7 +47,6 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
             receipt.DiscrepancyReason, receipt.IsolationArea, receipt.Notes) =
             (draft.SupplierId, draft.SupplierName, draft.DeliveredBy, draft.DeliveredOn, draft.DeliveryNote,
                 draft.DiscrepancyReason, draft.IsolationArea, draft.Notes);
-        // Sửa dòng tại chỗ: khóa (receipt_id, sku) không cho xóa rồi thêm lại cùng SKU trong một lần lưu.
         var drafted = draft.Lines.ToDictionary(l => l.Sku);
         foreach (var line in receipt.Lines.ToList())
         {
@@ -72,7 +69,6 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var receipt = await LockPendingForReviewAsync(receiptId, actorId, ct);
 
-        // Khóa SKU tăng dần như BM02/BM03 rồi mới cộng tồn. Hàng lỗi ghi riêng, không vào khả dụng.
         var lines = receipt.Lines.OrderBy(l => l.Sku, StringComparer.Ordinal).ToList();
         await stock.LockItemsAsync(lines.Select(l => l.Sku), ct);
         foreach (var line in lines)
@@ -92,7 +88,6 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
     public Task<StockReceiptDto> RequestInfoAsync(long receiptId, RejectStockReceiptRequest body, long actorId, CancellationToken ct) =>
         ReviewAsync(receiptId, body, actorId, "Lý do trả bổ sung", (r, reason, now) => r.RequestInfo(actorId, reason, now), ct);
 
-    /// <summary>Thủ kho ghi biên bản đối soát với nhà cung cấp khi phiếu chưa chốt. Không đổi tồn.</summary>
     public async Task<StockReceiptDto> ReconcileAsync(long receiptId, ReconcileStockReceiptRequest body, long actorId, CancellationToken ct)
     {
         var contact = body.ContactName?.Trim() ?? "";
@@ -113,7 +108,6 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
         receipt.Reconciliations.Add(new StockReceiptReconciliation
         {
             ContactName = contact,
-            // Npgsql chỉ ghi timestamptz với offset 0.
             OccurredAt = occurredAt.ToUniversalTime(),
             Outcome = outcome,
             ActionTaken = action,
@@ -150,14 +144,12 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
     async Task<StockReceipt> LockPendingForReviewAsync(long receiptId, long actorId, CancellationToken ct)
     {
         var receipt = await LockAsync(receiptId, ct);
-        // RBTV1: cấm tự duyệt phiếu mình lập, kiểm tra trước trạng thái như BM02/BM03.
         if (receipt.CreatedById == actorId) throw new ApiException(403, "Không được tự xử lý phiếu mình lập.");
         if (receipt.Status != StockReceiptStatus.Pending)
             throw new ApiException(409, "Phiếu nhập không ở trạng thái chờ duyệt.", ErrorCodes.InvalidState);
         return receipt;
     }
 
-    /// <summary>Kiểm tra dữ liệu lập hoặc sửa BM04 và dựng phiếu chưa lưu. Gọi trong transaction vì khóa SKU.</summary>
     async Task<StockReceipt> ReadDraftAsync(CreateStockReceiptRequest body, CancellationToken ct)
     {
         var deliveredBy = body.DeliveredBy?.Trim() ?? "";
@@ -248,7 +240,6 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
     static DateOnly VietnamToday() =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Ho_Chi_Minh").Date);
 
-    // timestamptz lưu tới micro giây, làm tròn để khớp dữ liệu đọc lại.
     static DateTimeOffset Now()
     {
         var now = DateTimeOffset.UtcNow;

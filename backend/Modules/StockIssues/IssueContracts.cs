@@ -44,7 +44,6 @@ public record StockIssueDto(
     DateTimeOffset? CompletedAt,
     string? RejectionReason);
 
-// A timezone-free input would otherwise take the server's local offset.
 public sealed class OffsetTimeConverter : JsonConverter<DateTimeOffset>
 {
     public override DateTimeOffset Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)

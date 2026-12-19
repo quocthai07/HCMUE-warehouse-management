@@ -8,13 +8,10 @@ public static class StockReceiptStatus
     public const string Rejected = "REJECTED";
 }
 
-/// <summary>BM04 · Phiếu nhập kho. Chỉ cộng tồn hàng đạt khi quản lý duyệt.</summary>
 public class StockReceipt
 {
     public long Id { get; set; }
-    // Phiếu cũ trước khi có bảng suppliers chỉ có tên, nên FK cho phép null. Phiếu mới bắt buộc ở API.
     public long? SupplierId { get; set; }
-    /// <summary>Tên nhà cung cấp tại lúc lập phiếu.</summary>
     public string SupplierName { get; set; } = "";
     public string? DeliveredBy { get; set; }
     public DateOnly? DeliveredOn { get; set; }
@@ -27,7 +24,6 @@ public class StockReceipt
     public DateTimeOffset CreatedAt { get; set; }
     public long? ReviewedById { get; set; }
     public DateTimeOffset? ReviewedAt { get; set; }
-    /// <summary>Lý do của lần từ chối hoặc trả bổ sung gần nhất.</summary>
     public string? RejectionReason { get; set; }
     public List<StockReceiptLine> Lines { get; set; } = [];
     public List<StockReceiptReconciliation> Reconciliations { get; set; } = [];
@@ -56,7 +52,6 @@ public class StockReceiptLine
     public int AcceptedQuantity { get; set; }
     public int DamagedQuantity { get; set; }
 
-    // RBTV6: thực nhận = đạt + lỗi, các số không âm. Giao thừa hợp lệ, được giải trình bằng lý do chênh lệch.
     public bool IsBalanced() =>
         DocumentQuantity > 0 && AcceptedQuantity >= 0 && DamagedQuantity >= 0
         && ReceivedQuantity == AcceptedQuantity + DamagedQuantity;
@@ -64,7 +59,6 @@ public class StockReceiptLine
     public bool HasDiscrepancy() => ReceivedQuantity != DocumentQuantity || DamagedQuantity > 0;
 }
 
-/// <summary>Biên bản đối soát với nhà cung cấp, chỉ ghi nối tiếp và không đổi tồn.</summary>
 public class StockReceiptReconciliation
 {
     public long Id { get; set; }

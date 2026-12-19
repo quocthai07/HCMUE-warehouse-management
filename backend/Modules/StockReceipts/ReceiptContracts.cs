@@ -6,7 +6,6 @@ namespace WarehouseManagement.Modules.StockReceipts;
 public record CreateStockReceiptLineDto(
     string? Sku, int DocumentQuantity, int ReceivedQuantity, int AcceptedQuantity, int DamagedQuantity);
 
-/// <summary>Dùng cho cả lập mới và gửi lại phiếu đang trả bổ sung.</summary>
 public record CreateStockReceiptRequest(
     long? SupplierId,
     string? DeliveredBy,
@@ -17,7 +16,6 @@ public record CreateStockReceiptRequest(
     string? Notes,
     List<CreateStockReceiptLineDto?>? Lines);
 
-/// <summary>Lý do từ chối hoặc trả bổ sung.</summary>
 public record RejectStockReceiptRequest(string? Reason);
 
 public record ReconcileStockReceiptRequest(
