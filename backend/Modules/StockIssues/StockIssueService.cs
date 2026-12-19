@@ -12,6 +12,15 @@ public record LineMismatch(string Sku, int Expected, int Actual);
 
 public class StockIssueService(WarehouseDbContext db, StockService stock)
 {
+    /// <summary>Hàng chờ BM03 cho thủ kho và quản lý, lọc theo trạng thái nếu có.</summary>
+    public async Task<List<StockIssueDto>> ListAsync(string? status, CancellationToken ct)
+    {
+        var query = db.Set<StockIssue>().AsNoTracking().Include(i => i.Request).Include(i => i.Lines);
+        var issues = await (string.IsNullOrWhiteSpace(status) ? query : query.Where(i => i.Status == status))
+            .OrderByDescending(i => i.CreatedAt).ThenByDescending(i => i.Id).ToListAsync(ct);
+        return await ToDtosAsync(issues, ct);
+    }
+
     public async Task<StockIssueDto?> GetAsync(long issueId, CancellationToken ct)
     {
         var issue = await db.Set<StockIssue>().AsNoTracking()
@@ -83,6 +92,57 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         return await ToDtoAsync(issue, ct);
     }
 
+    /// <summary>UC05 · Quản lý từ chối BM03. BM02 vẫn APPROVED và giữ nguyên phần giữ (D01 tắt).</summary>
+    public Task<StockIssueDto> RejectAsync(long issueId, ReviewStockIssueRequest body, long actorId, CancellationToken ct) =>
+        ReviewAsync(issueId, body, actorId, "Lý do từ chối", (issue, reason) => issue.Reject(reason), ct);
+
+    /// <summary>UC05 · Quản lý trả BM03 để thủ kho bổ sung. Không đổi tồn.</summary>
+    public Task<StockIssueDto> RequestInfoAsync(long issueId, ReviewStockIssueRequest body, long actorId, CancellationToken ct) =>
+        ReviewAsync(issueId, body, actorId, "Lý do trả bổ sung", (issue, reason) => issue.RequestInfo(reason), ct);
+
+    /// <summary>Thủ kho lập phiếu đối chiếu lại hàng đã soạn và gửi BM03 đang trả bổ sung về chờ duyệt, giữ nguyên mã.</summary>
+    public async Task<StockIssueDto> ResubmitAsync(long issueId, CreateStockIssueRequest body, long actorId, CancellationToken ct)
+    {
+        if (!body.PreparedInFull) throw BadRequest("Cần xác nhận đã soạn đủ hàng đạt chuẩn.");
+        var prepared = ToLineMap(body.Lines?.Select(l => (l.Sku, l.PreparedQuantity)));
+
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        var issue = await LockIssueAsync(issueId, ct);
+        if (issue.CreatedById != actorId)
+            throw new ApiException(403, "Chỉ người lập phiếu được gửi lại.");
+        if (issue.Status != StockIssueStatus.NeedsInfo)
+            throw Conflict(ErrorCodes.InvalidState, "Phiếu xuất không ở trạng thái trả bổ sung.");
+
+        var approved = ApprovedLinesOf(issue);
+        var mismatches = Compare(approved, prepared);
+        if (mismatches.Count > 0) throw BadRequest("Hàng đã soạn không khớp phiếu gốc.", mismatches);
+        await stock.CheckReservedAsync(approved, ct);
+
+        issue.Status = StockIssueStatus.Pending;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return await ToDtoAsync(issue, ct);
+    }
+
+    async Task<StockIssueDto> ReviewAsync(long issueId, ReviewStockIssueRequest body, long actorId, string label,
+        Action<StockIssue, string> decide, CancellationToken ct)
+    {
+        var reason = body.Reason?.Trim() ?? "";
+        if (reason.Length is 0 or > 250) throw BadRequest($"{label} không được trống và tối đa 250 ký tự.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        var issue = await LockIssueAsync(issueId, ct);
+        if (issue.CreatedById == actorId)
+            throw new ApiException(403, "Không được tự xử lý phiếu mình lập.");
+        if (issue.Status != StockIssueStatus.Pending)
+            throw Conflict(ErrorCodes.InvalidState, "Phiếu xuất không ở trạng thái chờ duyệt.");
+
+        decide(issue, reason);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return await ToDtoAsync(issue, ct);
+    }
+
     /// <summary>FR07 · Thủ kho xác nhận giao đủ. Trừ tồn và hoàn tất cả hai phiếu đúng một lần.</summary>
     public async Task<StockIssueDto> CompleteAsync(long issueId, CompleteStockIssueRequest body, long actorId, CancellationToken ct)
     {
@@ -145,11 +205,18 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         return approved;
     }
 
-    async Task<StockIssueDto> ToDtoAsync(StockIssue i, CancellationToken ct)
+    async Task<StockIssueDto> ToDtoAsync(StockIssue i, CancellationToken ct) => (await ToDtosAsync([i], ct))[0];
+
+    async Task<List<StockIssueDto>> ToDtosAsync(List<StockIssue> issues, CancellationToken ct)
     {
-        var skus = i.Lines.Select(l => l.Sku).ToList();
+        var skus = issues.SelectMany(i => i.Lines).Select(l => l.Sku).Distinct().ToList();
         var items = await db.Set<Item>().AsNoTracking()
             .Where(x => skus.Contains(x.Sku)).ToDictionaryAsync(x => x.Sku, ct);
+        return issues.Select(i => ToDto(i, items)).ToList();
+    }
+
+    static StockIssueDto ToDto(StockIssue i, Dictionary<string, Item> items)
+    {
         var r = i.Request;
         return new StockIssueDto(
             i.Id, $"PX-{i.Id:D4}", i.RequestId, $"DX-{i.RequestId:D4}", r.ReviewedAt,
@@ -158,7 +225,7 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
             i.Lines.OrderBy(l => l.Sku, StringComparer.Ordinal)
                 .Select(l => new StockIssueLineDto(l.Sku, items[l.Sku].Name, items[l.Sku].Unit, l.ApprovedQuantity, l.IssuedQuantity))
                 .ToList(),
-            i.SignedReceipt, i.ConditionNote, i.Notes, i.LeftAt, i.HandedOverById, i.CompletedAt);
+            i.SignedReceipt, i.ConditionNote, i.Notes, i.LeftAt, i.HandedOverById, i.CompletedAt, i.RejectionReason);
     }
 
     static Dictionary<string, int> ToLineMap(IEnumerable<(string Sku, int Quantity)>? lines)

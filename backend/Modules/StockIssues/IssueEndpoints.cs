@@ -16,6 +16,10 @@ public static class IssueEndpoints
                 })
             .RequireAuthorization(p => p.RequireRole("CLERK"));
 
+        api.MapGet("/issues",
+                (string? status, StockIssueService service, CancellationToken ct) => service.ListAsync(status, ct))
+            .RequireAuthorization(p => p.RequireRole("CLERK", "MANAGER"));
+
         api.MapGet("/issues/{issueId:long}",
                 async (long issueId, StockIssueService service, CancellationToken ct) =>
                     await service.GetAsync(issueId, ct) is { } issue
@@ -27,6 +31,21 @@ public static class IssueEndpoints
                 async (long issueId, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
                     Results.Ok(await service.ApproveAsync(issueId, user.ActorId(), ct)))
             .RequireAuthorization(p => p.RequireRole("MANAGER"));
+
+        api.MapPost("/issues/{issueId:long}/reject",
+                async (long issueId, ReviewStockIssueRequest body, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
+                    Results.Ok(await service.RejectAsync(issueId, body, user.ActorId(), ct)))
+            .RequireAuthorization(p => p.RequireRole("MANAGER"));
+
+        api.MapPost("/issues/{issueId:long}/request-info",
+                async (long issueId, ReviewStockIssueRequest body, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
+                    Results.Ok(await service.RequestInfoAsync(issueId, body, user.ActorId(), ct)))
+            .RequireAuthorization(p => p.RequireRole("MANAGER"));
+
+        api.MapPost("/issues/{issueId:long}/resubmit",
+                async (long issueId, CreateStockIssueRequest body, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
+                    Results.Ok(await service.ResubmitAsync(issueId, body, user.ActorId(), ct)))
+            .RequireAuthorization(p => p.RequireRole("CLERK"));
 
         api.MapPost("/issues/{issueId:long}/complete",
                 async (long issueId, CompleteStockIssueRequest body, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>

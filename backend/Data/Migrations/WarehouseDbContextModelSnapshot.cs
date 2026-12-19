@@ -225,6 +225,11 @@ namespace WarehouseManagement.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("notes");
 
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("rejection_reason");
+
                     b.Property<long>("RequestId")
                         .HasColumnType("bigint")
                         .HasColumnName("request_id");
@@ -258,9 +263,11 @@ namespace WarehouseManagement.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_stock_issues_approver", "approved_by_id <> created_by_id");
 
-                            t.HasCheckConstraint("ck_stock_issues_handover", "status <> 'COMPLETED' OR (signed_receipt AND coalesce(condition_note, '') ~ '[^[:space:]]'\r\nAND handed_over_by_id IS NOT NULL AND approved_at IS NOT NULL AND left_at IS NOT NULL\r\nAND completed_at IS NOT NULL AND left_at BETWEEN approved_at AND completed_at)");
+                            t.HasCheckConstraint("ck_stock_issues_handover", "status <> 'COMPLETED' OR (signed_receipt AND coalesce(condition_note, '') ~ '[^[:space:]]'\nAND handed_over_by_id IS NOT NULL AND approved_at IS NOT NULL AND left_at IS NOT NULL\nAND completed_at IS NOT NULL AND left_at BETWEEN approved_at AND completed_at)");
 
-                            t.HasCheckConstraint("ck_stock_issues_status", "status IN ('PENDING', 'READY', 'COMPLETED')");
+                            t.HasCheckConstraint("ck_stock_issues_rejection_reason", "status NOT IN ('REJECTED', 'NEEDS_INFO') OR coalesce(rejection_reason, '') ~ '[^[:space:]]'");
+
+                            t.HasCheckConstraint("ck_stock_issues_status", "status IN ('PENDING', 'NEEDS_INFO', 'REJECTED', 'READY', 'COMPLETED')");
                         });
                 });
 

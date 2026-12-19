@@ -233,6 +233,41 @@ def check_fixture(env, folder):
         check_stock(url, clerk, (2, 0, 2, True), (4, 0, 4, False))
         print("PASS  second-line rollback preserves both documents, issued quantities and both stock balances", flush=True)
 
+        # UC05 on BM03: return for more info, resubmit, then reject. Stock and BM02 must not move.
+        third = int(sql(env, f"""
+            INSERT INTO stock_requests(requester_id,created_by_id,created_at,department,receiver,purpose,
+                needed_on,status,reviewed_by_id,reviewed_at)
+            SELECT requester_id,created_by_id,created_at,department,receiver,purpose,needed_on,
+                'APPROVED',reviewed_by_id,reviewed_at FROM stock_requests WHERE id={request_id} RETURNING id"""))
+        sql(env, f"""BEGIN;
+            INSERT INTO stock_request_lines SELECT {third}, sku, 1, on_hand FROM items WHERE sku='LY-SU';
+            UPDATE items SET reserved=1 WHERE sku='LY-SU';
+            COMMIT""")
+        prepared = {"preparedInFull": True, "lines": [{"sku": "LY-SU", "preparedQuantity": 1}]}
+        issue = call(url, f"/requests/{third}/issues", "POST", clerk, prepared, 201)
+        path = f"/issues/{issue['id']}"
+        assert [i["id"] for i in call(url, "/issues?status=PENDING", token=manager)] == [issue["id"]]
+        assert len(call(url, "/issues", token=clerk)) == 3
+        call(url, path + "/request-info", "POST", manager, {"reason": "   "}, 400)
+        call(url, path + "/request-info", "POST", clerk, {"reason": "Thiếu ảnh"}, 403)
+        returned = call(url, path + "/request-info", "POST", manager, {"reason": " Bổ sung ảnh hàng "})
+        assert (returned["status"], returned["rejectionReason"]) == ("NEEDS_INFO", "Bổ sung ảnh hàng")
+        assert call(url, path + "/approve", "POST", manager, status=409)["code"] == "INVALID_STATE"
+        call(url, path + "/resubmit", "POST", manager, prepared, 403)
+        call(url, path + "/resubmit", "POST", clerk,
+             {"preparedInFull": True, "lines": [{"sku": "LY-SU", "preparedQuantity": 2}]}, 400)
+        again = call(url, path + "/resubmit", "POST", clerk, prepared)
+        assert (again["status"], again["code"]) == ("PENDING", issue["code"])
+        assert call(url, path + "/resubmit", "POST", clerk, prepared, 409)["code"] == "INVALID_STATE"
+        rejected_issue = call(url, path + "/reject", "POST", manager, {"reason": "Sai người nhận"})
+        assert (rejected_issue["status"], rejected_issue["rejectionReason"]) == ("REJECTED", "Sai người nhận")
+        assert call(url, path + "/reject", "POST", manager, {"reason": "Lặp"}, 409)["code"] == "INVALID_STATE"
+        assert call(url, f"/requests/{third}/issues", "POST", clerk, prepared, 409)["code"] == "ISSUE_ALREADY_EXISTS"
+        assert sql(env, f"SELECT status FROM stock_requests WHERE id={third}") == "APPROVED"
+        check_stock(url, clerk, (2, 1, 1, True), (4, 0, 4, False))
+        rejected(env, f"UPDATE stock_issues SET rejection_reason=NULL WHERE id={issue['id']}", "23514")
+        print(f"PASS  {issue['code']} NEEDS_INFO -> resubmit -> REJECTED, BM02 stays APPROVED holding 1 mug", flush=True)
+
 
 def main():
     with tempfile.TemporaryDirectory(prefix="warehouse-test-") as tmp:

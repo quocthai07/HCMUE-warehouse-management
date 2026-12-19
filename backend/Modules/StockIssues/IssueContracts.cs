@@ -7,6 +7,8 @@ public record PreparedLineDto(string Sku, int PreparedQuantity);
 
 public record CreateStockIssueRequest(bool PreparedInFull, List<PreparedLineDto>? Lines);
 
+public record ReviewStockIssueRequest(string? Reason);
+
 public record IssuedLineDto(string Sku, int IssuedQuantity);
 
 public record CompleteStockIssueRequest(
@@ -39,7 +41,8 @@ public record StockIssueDto(
     string? Notes,
     DateTimeOffset? LeftAt,
     long? HandedOverById,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    string? RejectionReason);
 
 // A timezone-free input would otherwise take the server's local offset.
 public sealed class DepartureTimeConverter : JsonConverter<DateTimeOffset>
