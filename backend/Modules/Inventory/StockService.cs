@@ -16,7 +16,30 @@ public sealed class StockService(WarehouseDbContext db)
                 i.CategoryId, i.Specification, i.Damaged, i.IsActive))
             .ToListAsync(ct);
 
-    // Caller holds the document locks; snapshots include any commit we waited for.
+    public async Task<List<StockDto>> SearchAsync(string? query, long? categoryId, string? status, bool? isActive,
+        bool requester, CancellationToken ct)
+    {
+        if (status is not (null or "low" or "normal"))
+            throw new ApiException(400, "Tình trạng tồn chỉ nhận low hoặc normal.");
+        if (requester && status is not null)
+            throw new ApiException(403, "Chỉ thủ kho và quản lý xem cảnh báo tồn thấp.");
+
+        var items = db.Set<Item>().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var q = query.Trim().ToLower();
+            items = items.Where(i => i.Sku.ToLower().Contains(q) || i.Name.ToLower().Contains(q));
+        }
+        if (categoryId is not null) items = items.Where(i => i.CategoryId == categoryId);
+        if (status == "low") items = items.Where(i => i.OnHand <= i.MinimumStock);
+        if (status == "normal") items = items.Where(i => i.OnHand > i.MinimumStock);
+        if (requester) items = items.Where(i => i.IsActive);
+        if (isActive is not null) items = items.Where(i => i.IsActive == isActive);
+
+        var stock = await ReadStockAsync(items, ct);
+        return requester ? stock.Select(s => s with { IsLowStock = false }).ToList() : stock;
+    }
+
     public Task<Dictionary<string, Item>> LockItemsAsync(IEnumerable<string> skus, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
@@ -26,7 +49,6 @@ public sealed class StockService(WarehouseDbContext db)
             .AsNoTracking().ToDictionaryAsync(i => i.Sku, ct);
     }
 
-    // BM02 approval calls this before changing the locked PENDING request to APPROVED.
     public async Task ReserveAsync(IReadOnlyDictionary<string, int> quantities, CancellationToken ct)
     {
         await CheckStockAsync(quantities, useReservation: false, ct);

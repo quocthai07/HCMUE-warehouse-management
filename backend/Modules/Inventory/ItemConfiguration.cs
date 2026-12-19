@@ -7,7 +7,6 @@ public class ItemConfiguration : IEntityTypeConfiguration<Item>
 {
     public void Configure(EntityTypeBuilder<Item> builder)
     {
-        // RBTV2: 0 ≤ reserved ≤ on_hand, hàng lỗi và ngưỡng không âm.
         builder.ToTable("items", t =>
         {
             t.HasCheckConstraint("ck_items_on_hand", "on_hand >= 0");

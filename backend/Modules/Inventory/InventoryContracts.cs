@@ -4,7 +4,9 @@ public record StockDto(string Sku, string Name, string Category, string Unit, in
     int Reserved, int Available, int MinimumStock, bool IsLowStock,
     long CategoryId, string? Specification, int Damaged, bool IsActive);
 
-public record CategoryDto(long Id, string Name);
+public record CategoryDto(long Id, string Name, string? Description);
+
+public record SaveCategoryRequest(string? Name, string? Description);
 
 public record CreateItemRequest(string? Sku, string? Name, long CategoryId, string? Unit, string? Specification, int MinimumStock);
 

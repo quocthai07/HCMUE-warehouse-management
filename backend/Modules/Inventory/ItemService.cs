@@ -10,11 +10,36 @@ using WarehouseManagement.Modules.StockRequests;
 
 namespace WarehouseManagement.Modules.Inventory;
 
-/// <summary>UC02 · BM01: quản lý danh mục mặt hàng. Tồn chỉ đổi qua chứng từ, không sửa trực tiếp ở đây.</summary>
 public sealed partial class ItemService(WarehouseDbContext db, StockService stock)
 {
     public Task<List<CategoryDto>> ListCategoriesAsync(CancellationToken ct) =>
-        db.Set<Category>().OrderBy(c => c.Name).Select(c => new CategoryDto(c.Id, c.Name)).ToListAsync(ct);
+        db.Set<Category>().OrderBy(c => c.Name).Select(c => new CategoryDto(c.Id, c.Name, c.Description)).ToListAsync(ct);
+
+    public async Task<CategoryDto> CreateCategoryAsync(SaveCategoryRequest body, CancellationToken ct)
+    {
+        var category = new Category();
+        ApplyCategory(category, body);
+        db.Add(category);
+        await db.SaveChangesAsync(ct);
+        return new CategoryDto(category.Id, category.Name, category.Description);
+    }
+
+    public async Task<CategoryDto> UpdateCategoryAsync(long id, SaveCategoryRequest body, CancellationToken ct)
+    {
+        var category = await db.Set<Category>().FindAsync([id], ct) ?? throw new ApiException(404, "Không tìm thấy nhóm mặt hàng.");
+        ApplyCategory(category, body);
+        await db.SaveChangesAsync(ct);
+        return new CategoryDto(category.Id, category.Name, category.Description);
+    }
+
+    static void ApplyCategory(Category category, SaveCategoryRequest body)
+    {
+        var name = body.Name?.Trim() ?? "";
+        var description = string.IsNullOrWhiteSpace(body.Description) ? null : body.Description.Trim();
+        if (name.Length is 0 or > 120) throw BadRequest("Tên nhóm không được trống và tối đa 120 ký tự.");
+        if (description?.Length > 250) throw BadRequest("Mô tả nhóm tối đa 250 ký tự.");
+        (category.Name, category.Description) = (name, description);
+    }
 
     public async Task<StockDto> CreateAsync(CreateItemRequest body, CancellationToken ct)
     {
@@ -42,16 +67,13 @@ public sealed partial class ItemService(WarehouseDbContext db, StockService stoc
     {
         var item = await db.Set<Item>().FirstOrDefaultAsync(i => i.Sku == sku, ct) ?? throw NotFound();
         await ApplyAsync(item, body.Name, body.CategoryId, body.Unit, body.Specification, body.MinimumStock, ct);
-        // Chỉ ghi các cột danh mục; tồn và giữ chỗ do chứng từ cập nhật nguyên tử.
         await db.SaveChangesAsync(ct);
         return await ReadAsync(sku, ct);
     }
 
-    /// <summary>Xóa hẳn nếu chưa từng có chứng từ và không còn hàng; ngược lại chuyển ngưng áp dụng. Trả null khi đã xóa.</summary>
     public async Task<StockDto?> DeleteAsync(string sku, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        // Khóa dòng items: lập BM02/BM04 cũng khóa SKU trước khi ghi dòng nên không chen vào giữa lúc kiểm tra.
         var item = (await stock.LockItemsAsync([sku], ct)).GetValueOrDefault(sku) ?? throw NotFound();
         var used = await db.Set<StockRequestLine>().AnyAsync(l => l.Sku == sku, ct)
             || await db.Set<StockIssueLine>().AnyAsync(l => l.Sku == sku, ct)
@@ -68,9 +90,13 @@ public sealed partial class ItemService(WarehouseDbContext db, StockService stoc
         return await ReadAsync(sku, ct);
     }
 
-    public async Task<StockDto> ReactivateAsync(string sku, CancellationToken ct)
+    public Task<StockDto> DeactivateAsync(string sku, CancellationToken ct) => SetActiveAsync(sku, false, ct);
+
+    public Task<StockDto> ReactivateAsync(string sku, CancellationToken ct) => SetActiveAsync(sku, true, ct);
+
+    async Task<StockDto> SetActiveAsync(string sku, bool active, CancellationToken ct)
     {
-        if (await db.Set<Item>().Where(i => i.Sku == sku).ExecuteUpdateAsync(u => u.SetProperty(i => i.IsActive, true), ct) == 0)
+        if (await db.Set<Item>().Where(i => i.Sku == sku).ExecuteUpdateAsync(u => u.SetProperty(i => i.IsActive, active), ct) == 0)
             throw NotFound();
         return await ReadAsync(sku, ct);
     }
