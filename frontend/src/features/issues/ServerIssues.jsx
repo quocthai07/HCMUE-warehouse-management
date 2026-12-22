@@ -76,6 +76,8 @@ function IssueBoard({ role, navigate }) {
     return () => controller.abort()
   }, [reload])
 
+  // UC05: từ chối phiếu xuất không nhả hàng, đề nghị gốc vẫn giữ chỗ cho tới khi quản lý xử lý.
+  const stuck = (rows ?? []).filter(({ request, issue }) => issue.status === 'REJECTED' && request.status === 'APPROVED')
   const keyword = filters.search.trim().toLowerCase()
   const shown = (rows ?? []).filter(({ request, issue }) =>
     (!keyword || [issue.code, request.code, request.department, request.receiver].join(' ').toLowerCase().includes(keyword))
@@ -97,6 +99,11 @@ function IssueBoard({ role, navigate }) {
     <PageHeader title="Xuất hàng" note="Danh sách phiếu xuất và trạng thái bàn giao">
       {role === 'MANAGER' && <button type="button" className="btn btn-primary" onClick={() => navigate('issues', 'new')}><Icon name="plus" size={18} />Tạo phiếu xuất</button>}
     </PageHeader>
+    {stuck.length > 0 && <p className="notice warning" role="status">
+      <strong>Cần xử lý:</strong> {stuck.length} phiếu xuất bị từ chối nhưng đề nghị gốc vẫn đang giữ hàng:{' '}
+      {stuck.map(({ request, issue }) => <button key={issue.id} type="button" className="table-link"
+        onClick={() => navigate('issues', String(issue.id))}>{issue.code} ({request.code})</button>)}
+    </p>}
     <section className="panel">
       <h2>Bộ lọc</h2>
       <form className="filter-bar" onSubmit={applyFilters}>

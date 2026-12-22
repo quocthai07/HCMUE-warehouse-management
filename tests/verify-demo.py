@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Barrier
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -45,7 +46,7 @@ def migrate(env, target="Initialize"):
     run(env, "dotnet", "ef", "database", "update", target, "--configuration", "Release", "--no-build")
 
 
-def call(url, path, method="GET", token=None, body=None, status=200):
+def send(url, path, method="GET", token=None, body=None):
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
@@ -55,9 +56,27 @@ def call(url, path, method="GET", token=None, body=None, status=200):
     except HTTPError as error:
         response = error
     with response:
-        assert response.status == status, f"{method} {path}: expected {status}, got {response.status}"
         payload = response.read()
-        return json.loads(payload) if payload and status < 500 else None
+        return response.status, json.loads(payload) if payload and response.status < 500 else None
+
+
+def call(url, path, method="GET", token=None, body=None, status=200):
+    actual, payload = send(url, path, method, token, body)
+    assert actual == status, f"{method} {path}: expected {status}, got {actual}"
+    return payload
+
+
+def race(url, *posts):
+    """Send POSTs of (path, token, body) at the same moment; replies come back in the same order."""
+    start = Barrier(len(posts))
+
+    def post(args):
+        path, token, body = args
+        start.wait()
+        return send(url, path, "POST", token, body)
+
+    with ThreadPoolExecutor(len(posts)) as pool:
+        return list(pool.map(post, posts))
 
 
 @contextmanager
@@ -271,6 +290,132 @@ def check_fixture(env, folder):
         check_catalog(env, url, clerk, manager)
 
 
+def check_issues(env, folder):
+    """BM03 on its own fixture: T15-T19, T32, T33 with D01 off, T34 handover races."""
+    migrate(env)
+    run(env, *APP, "--seed", "issue-fixture")
+    first = int(sql(env, "SELECT id FROM stock_requests"))
+    with server(env, folder) as url:
+        requester = login(url, env, "demo_yeucau", "REQUESTER")
+        clerk = login(url, env, "demo_thukho", "CLERK")
+        manager = login(url, env, "demo_quanly", "MANAGER")
+        clerk_id, manager_id = (call(url, "/auth/me", token=t)["id"] for t in (clerk, manager))
+        needed = (datetime.now(timezone(timedelta(hours=7))).date() + timedelta(days=1)).isoformat()
+        prepare = lambda lines: {"preparedInFull": True, "lines": [{"sku": s, "preparedQuantity": q} for s, q in lines]}
+        issue_count = lambda: int(sql(env, "SELECT count(*) FROM stock_issues"))
+
+        def request(lines, approve=True):
+            body = {"department": "Phòng CTSV", "receiver": "Anh Minh", "purpose": "Quà", "neededOn": needed,
+                    "lines": [{"sku": s, "quantity": q} for s, q in lines]}
+            request_id = call(url, "/requests", "POST", requester, body, 201)["id"]
+            if approve:
+                call(url, f"/requests/{request_id}/approve", "POST", manager)
+            return request_id
+
+        # T16: nothing below may create a BM03 or move stock.
+        pending = request([("LY-SU", 1)], approve=False)
+        call(url, f"/requests/{pending}/issues", "POST", clerk, prepare([("LY-SU", 1)]), 404)
+        path = f"/requests/{first}/issues"
+        for lines in [[("SO-TAY", 7)], [("LY-SU", 6)], [("LY-SU", 8)], [("LY-SU", 7), ("SO-TAY", 1)], [("LY-SU", 7), ("LY-SU", 7)], []]:
+            call(url, path, "POST", clerk, prepare(lines), 400)
+        call(url, path, "POST", clerk, {**prepare([("LY-SU", 7)]), "preparedInFull": False}, 400)
+        call(url, path, "POST", manager, prepare([("LY-SU", 7)]), 403)
+        # Approved for 1 mug but never reserved: the 7 held mugs belong to the other BM02.
+        foreign = int(sql(env, f"""
+            INSERT INTO stock_requests(requester_id,created_by_id,created_at,department,receiver,purpose,
+                needed_on,status,reviewed_by_id,reviewed_at)
+            SELECT requester_id,created_by_id,created_at,department,receiver,purpose,needed_on,
+                status,reviewed_by_id,reviewed_at FROM stock_requests WHERE id={first} RETURNING id"""))
+        sql(env, f"INSERT INTO stock_request_lines SELECT {foreign}, sku, 1, on_hand FROM items WHERE sku='LY-SU'")
+        assert call(url, f"/requests/{foreign}/issues", "POST", clerk, prepare([("LY-SU", 1)]), 409)["code"] == "INVALID_STATE"
+        sql(env, f"DELETE FROM stock_request_lines WHERE request_id={foreign}; DELETE FROM stock_requests WHERE id={foreign}")
+        assert issue_count() == 0
+        check_stock(url, clerk, (10, 7, 3, False), (5, 0, 5, False))
+        print("PASS  T16 unapproved BM02, wrong lines and another request's reservation create no BM03", flush=True)
+
+        # T15: only 3 mugs are available, yet the 7 held for this BM02 can be issued, once.
+        replies = race(url, *[(path, clerk, prepare([("LY-SU", 7)]))] * 2)
+        assert sorted(status for status, _ in replies) == [201, 409] and issue_count() == 1
+        assert next(reply for status, reply in replies if status == 409)["code"] == "ISSUE_ALREADY_EXISTS"
+        issue = next(reply for status, reply in replies if status == 201)
+        path = f"/issues/{issue['id']}"
+        assert issue["status"] == "PENDING"
+
+        # T18 before approval, then T17 approval.
+        body = {"deliveredInFull": True, "signedReceipt": True, "conditionNote": "Hàng nguyên vẹn",
+                "leftAt": datetime.now(timezone.utc).isoformat(), "lines": [{"sku": "LY-SU", "issuedQuantity": 7}]}
+        assert call(url, path + "/complete", "POST", clerk, body, 409)["code"] == "INVALID_STATE"
+        call(url, path + "/approve", "POST", clerk, status=403)
+        ready = call(url, path + "/approve", "POST", manager)
+        assert ready["status"] == "READY"
+        assert call(url, path + "/approve", "POST", manager, status=409)["code"] == "INVALID_STATE"
+        assert call(url, path + "/reject", "POST", manager, {"reason": "Muộn"}, 409)["code"] == "INVALID_STATE"
+        check_stock(url, clerk, (10, 7, 3, False), (5, 0, 5, False))
+        print("PASS  T15 two clerks at once make one BM03 from 7 held mugs, T17 approval leaves 10/7/3", flush=True)
+
+        body["leftAt"] = ready["approvedAt"]
+        approved_at = datetime.fromisoformat(ready["approvedAt"])
+        for bad in [{"signedReceipt": False}, {"deliveredInFull": False}, {"conditionNote": " "}, {"lines": []}, {"lines": None},
+                    {"lines": [{"sku": "LY-SU", "issuedQuantity": 6}]}, {"lines": [{"sku": "SO-TAY", "issuedQuantity": 7}]},
+                    {"leftAt": None}, {"leftAt": approved_at.replace(tzinfo=None).isoformat()},
+                    {"leftAt": (approved_at - timedelta(seconds=1)).isoformat()},
+                    {"leftAt": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()}]:
+            call(url, path + "/complete", "POST", clerk, {**body, **bad}, 400)
+        call(url, path + "/complete", "POST", manager, body, 403)
+        assert call(url, path, token=clerk) == ready
+        check_stock(url, clerk, (10, 7, 3, False), (5, 0, 5, False))
+        print("PASS  T18 every incomplete handover is refused and changes nothing", flush=True)
+
+        # T19: the same handover sent twice at once is recorded once.
+        replies = race(url, *[(path + "/complete", clerk, body)] * 2)
+        assert [status for status, _ in replies] == [200, 200] and replies[0][1] == replies[1][1]
+        assert replies[0][1]["status"] == "COMPLETED"
+        assert sql(env, f"SELECT status FROM stock_requests WHERE id={first}") == "COMPLETED"
+        check_stock(url, clerk, (3, 0, 3, True), (5, 0, 5, False))
+        history = lambda issue_id: sql(env, "SELECT action,old_status,new_status,actor_id,reason FROM audit_events "
+                                       f"WHERE entity_type='STOCK_ISSUE' AND entity_key='{issue_id}' ORDER BY id").splitlines()
+        assert history(issue["id"]) == [f"CREATE||PENDING|{clerk_id}|", f"APPROVE|PENDING|READY|{manager_id}|",
+                                        f"COMPLETE|READY|COMPLETED|{clerk_id}|"]
+
+        # T34: two different BM03 over the same two SKUs, listed in opposite order, close at the same moment.
+        handovers = []
+        for lines in [[("LY-SU", 1), ("SO-TAY", 1)], [("SO-TAY", 1), ("LY-SU", 1)]]:
+            issue_path, handover = ready_issue(url, clerk, manager, request(lines), lines)
+            handovers.append((issue_path + "/complete", clerk, handover))
+        check_stock(url, clerk, (3, 2, 1, True), (5, 2, 3, False))
+        assert [(status, reply["status"]) for status, reply in race(url, *handovers)] == [(200, "COMPLETED")] * 2
+        check_stock(url, clerk, (1, 0, 1, True), (3, 0, 3, False))
+        print("PASS  T19/T34 a doubled handover counts once, two BM03 on the same SKUs close together", flush=True)
+
+        # Approve and reject at the same moment: exactly one decision stands.
+        contested = call(url, f"/requests/{request([('SO-TAY', 1)])}/issues", "POST", clerk, prepare([("SO-TAY", 1)]), 201)
+        path = f"/issues/{contested['id']}"
+        replies = race(url, (path + "/approve", manager, None), (path + "/reject", manager, {"reason": "Sai người nhận"}))
+        assert sorted(status for status, _ in replies) == [200, 409]
+        winner = next(reply for status, reply in replies if status == 200)
+        assert call(url, path, token=manager)["status"] == winner["status"] and len(history(contested["id"])) == 2
+
+        # T17/T32/T33: returned, resubmitted, rejected. BM02 keeps its mug, no second BM03, no cancel route.
+        call(url, f"/requests/{pending}/approve", "POST", manager)
+        before = call(url, "/inventory", token=clerk)
+        issue = call(url, f"/requests/{pending}/issues", "POST", clerk, prepare([("LY-SU", 1)]), 201)
+        path = f"/issues/{issue['id']}"
+        call(url, path + "/request-info", "POST", manager, {"reason": "Thiếu ảnh"})
+        assert call(url, path + "/resubmit", "POST", clerk, prepare([("LY-SU", 1)]))["id"] == issue["id"]
+        call(url, path + "/reject", "POST", manager, {"reason": " "}, 400)
+        call(url, path + "/reject", "POST", manager, {"reason": "Sai mẫu"})
+        listed = [i for i in call(url, "/issues?status=REJECTED", token=manager) if i["id"] == issue["id"]]
+        assert [i["rejectionReason"] for i in listed] == ["Sai mẫu"]
+        assert history(issue["id"]) == [f"CREATE||PENDING|{clerk_id}|", f"REQUEST_INFO|PENDING|NEEDS_INFO|{manager_id}|Thiếu ảnh",
+                                        f"RESUBMIT|NEEDS_INFO|PENDING|{clerk_id}|", f"REJECT|PENDING|REJECTED|{manager_id}|Sai mẫu"]
+        again = call(url, f"/requests/{pending}/issues", "POST", clerk, prepare([("LY-SU", 1)]), 409)
+        assert again["code"] == "ISSUE_ALREADY_EXISTS"
+        call(url, f"/requests/{pending}/cancel", "POST", manager, {"reason": "Hủy"}, 404)
+        assert sql(env, f"SELECT status FROM stock_requests WHERE id={pending}") == "APPROVED"
+        assert call(url, "/inventory", token=clerk) == before
+        print("PASS  T17/T32/T33 a rejected BM03 keeps the reservation, its history and blocks a second BM03", flush=True)
+
+
 def check_receipts(env, url, clerk, manager):
     """BM04 with suppliers: T20 validation, T21 short/damaged, T35 return-reconcile-resubmit, T22 excess/all damaged/rejected."""
     supplier = call(url, "/suppliers", "POST", clerk, {"name": "Gốm sứ Minh An", "contactName": "Chị Lan"}, 201)
@@ -417,6 +562,7 @@ def main():
         try:
             check_clean(database(env, "opening"), folder)
             check_fixture(database(env, "fixture"), folder)
+            check_issues(database(env, "issues"), folder)
         finally:
             run(env, "pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
 

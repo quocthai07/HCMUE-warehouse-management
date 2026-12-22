@@ -94,6 +94,8 @@ export default function StockIssueDetail({ issueId, role, onBack }) {
         <Icon name="upload" size={18} />Sửa và gửi lại</button>}
       <PrintIssue issue={issue}/>
     </PageHeader>
+    {issue.status === 'REJECTED' && <p className="notice warning" role="status">
+      Đề nghị gốc {issue.requestCode} vẫn đang giữ hàng và không lập được phiếu xuất thứ hai. Cần quản lý kho xử lý.</p>}
     <section className="panel issue-panel">
       <div className="panel-heading">
         <h2>Thông tin phiếu xuất</h2>

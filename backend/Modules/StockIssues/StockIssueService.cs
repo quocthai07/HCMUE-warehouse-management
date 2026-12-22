@@ -75,6 +75,8 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         {
             throw Conflict(ErrorCodes.IssueAlreadyExists, "Đề xuất đã có phiếu xuất.");
         }
+        Audit("CREATE", issue, actorId, null);
+        await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return ToDto(issue);
     }
@@ -90,16 +92,17 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
 
         await stock.CheckReservedAsync(ApprovedLinesOf(issue), ct);
         issue.Approve(actorId, Now());
+        Audit("APPROVE", issue, actorId, StockIssueStatus.Pending);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return ToDto(issue);
     }
 
     public Task<StockIssueDto> RejectAsync(long issueId, ReviewStockIssueRequest body, long actorId, CancellationToken ct) =>
-        ReviewAsync(issueId, body, actorId, "Lý do từ chối", (issue, reason) => issue.Reject(reason), ct);
+        ReviewAsync(issueId, body, actorId, "REJECT", "Lý do từ chối", (issue, reason) => issue.Reject(reason), ct);
 
     public Task<StockIssueDto> RequestInfoAsync(long issueId, ReviewStockIssueRequest body, long actorId, CancellationToken ct) =>
-        ReviewAsync(issueId, body, actorId, "Lý do trả bổ sung", (issue, reason) => issue.RequestInfo(reason), ct);
+        ReviewAsync(issueId, body, actorId, "REQUEST_INFO", "Lý do trả bổ sung", (issue, reason) => issue.RequestInfo(reason), ct);
 
     public async Task<StockIssueDto> ResubmitAsync(long issueId, CreateStockIssueRequest body, long actorId, CancellationToken ct)
     {
@@ -119,12 +122,13 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         await stock.CheckReservedAsync(approved, ct);
 
         issue.Status = StockIssueStatus.Pending;
+        Audit("RESUBMIT", issue, actorId, StockIssueStatus.NeedsInfo);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return ToDto(issue);
     }
 
-    async Task<StockIssueDto> ReviewAsync(long issueId, ReviewStockIssueRequest body, long actorId, string label,
+    async Task<StockIssueDto> ReviewAsync(long issueId, ReviewStockIssueRequest body, long actorId, string action, string label,
         Action<StockIssue, string> decide, CancellationToken ct)
     {
         var reason = body.Reason?.Trim() ?? "";
@@ -138,6 +142,7 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
             throw Conflict(ErrorCodes.InvalidState, "Phiếu xuất không ở trạng thái chờ duyệt.");
 
         decide(issue, reason);
+        Audit(action, issue, actorId, StockIssueStatus.Pending, reason);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return ToDto(issue);
@@ -171,11 +176,24 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
             line.IssuedQuantity = line.ApprovedQuantity;
         issue.Request.Status = StockRequestStatus.Completed;
         issue.Complete(actorId, conditionNote, notes, leftAt.ToUniversalTime(), now);
+        Audit("COMPLETE", issue, actorId, StockIssueStatus.Ready);
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return ToDto(issue);
     }
+
+    void Audit(string action, StockIssue issue, long actorId, string? oldStatus, string? reason = null) => db.Add(new AuditEvent
+    {
+        EntityType = "STOCK_ISSUE",
+        EntityKey = issue.Id.ToString(),
+        Action = action,
+        ActorId = actorId,
+        OccurredAt = Now(),
+        OldStatus = oldStatus,
+        NewStatus = issue.Status,
+        Reason = reason,
+    });
 
     async Task<StockIssue> LockIssueAsync(long issueId, CancellationToken ct)
     {
