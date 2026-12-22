@@ -48,21 +48,3 @@ export function dailyMoves(receipts, issues, today, days) {
   }
   return { series, top: [...top.values()].sort((a, b) => b.quantity - a.quantity).slice(0, 4) }
 }
-
-/**
- * Nhà cung cấp rút từ tên NCC trên phiếu nhập (gộp không phân biệt hoa thường/khoảng trắng),
- * mã NCC-00n theo thứ tự lần đầu xuất hiện để mã không đổi khi có phiếu mới.
- */
-export function supplierRows(receipts) {
-  const rows = new Map()
-  for (const receipt of [...receipts].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
-    const name = receipt.supplierName.trim().replace(/\s+/g, ' ')
-    const key = name.toLowerCase()
-    if (!key) continue
-    const row = rows.get(key) ?? { code: 'NCC-' + String(rows.size + 1).padStart(3, '0'), name, receipts: 0 }
-    row.receipts += 1
-    row.lastDate = vietnamDate(receipt.createdAt).split('-').reverse().join('/')
-    rows.set(key, row)
-  }
-  return [...rows.values()]
-}

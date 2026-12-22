@@ -2,9 +2,12 @@ const TIME_ZONE = 'Asia/Ho_Chi_Minh'
 
 export const ISSUE_STATUS_LABELS = {
   PENDING: 'Chờ duyệt',
+  NEEDS_INFO: 'Chờ bổ sung',
   READY: 'Đã duyệt',
   COMPLETED: 'Hoàn tất',
+  REJECTED: 'Bị từ chối',
 }
+export const ISSUE_BADGES = { PENDING: 'pending', NEEDS_INFO: 'needs_info', READY: 'approved', COMPLETED: 'completed', REJECTED: 'rejected' }
 
 export function formatTime(iso) {
   if (!iso) return '—'

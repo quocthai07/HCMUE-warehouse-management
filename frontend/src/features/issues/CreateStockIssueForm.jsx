@@ -8,8 +8,8 @@ import IssueError from './IssueError.jsx'
 import './issues.css'
 
 // Lập BM03 từ đề nghị đã duyệt (cấp phát toàn bộ): số xuất phải khớp số đã duyệt, cũng là lượng đang giữ chỗ.
-// choices: các đề nghị đã duyệt chưa có phiếu xuất; onPick(id) đổi đề nghị gốc.
-export default function CreateStockIssueForm({ request, choices = [], onPick, submit = createIssue, onCreated, onCancel }) {
+// choices: các đề nghị đã duyệt chưa có phiếu xuất; onPick(id) đổi đề nghị gốc. issue: phiếu chờ bổ sung đang sửa.
+export default function CreateStockIssueForm({ request, issue, choices = [], onPick, submit = createIssue, onCreated, onCancel }) {
   const [prepared, setPrepared] = useState(() => (request?.lines ?? []).map(line => String(line.quantity)))
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -38,21 +38,22 @@ export default function CreateStockIssueForm({ request, choices = [], onPick, su
 
   const errors = lineErrors(error)
   return <form className="document-page" onSubmit={handleSubmit}>
-    <PageHeader title="Lập phiếu xuất kho" note="BM03 · Từ đề nghị cấp quà đã được duyệt">
+    <PageHeader title={issue ? 'Sửa phiếu xuất ' + issue.code : 'Lập phiếu xuất kho'}
+      note={issue ? 'BM03 · Bổ sung theo yêu cầu: ' + issue.rejectionReason : 'BM03 · Từ đề nghị cấp quà đã được duyệt'}>
       {onCancel && <button className="btn btn-secondary" type="button" disabled={busy} onClick={onCancel}>Hủy</button>}
-      <button className="btn btn-primary" type="submit" disabled={busy || !allMatch}><Icon name="upload" size={18} />{busy ? 'Đang trình duyệt…' : 'Trình duyệt'}</button>
+      <button className="btn btn-primary" type="submit" disabled={busy || !allMatch}><Icon name="upload" size={18} />{busy ? 'Đang trình duyệt…' : issue ? 'Gửi lại' : 'Trình duyệt'}</button>
     </PageHeader>
 
     <section className="panel">
       <h2>Thông tin phiếu xuất</h2>
       <div className="form-grid">
         <label className="field">Mã đề nghị gốc
-          <select value={request?.id ?? ''} disabled={busy} onChange={e => onPick?.(e.target.value)}>
+          <select value={request?.id ?? ''} disabled={busy || !!issue} onChange={e => onPick?.(e.target.value)}>
             <option value="">-- Chọn đề nghị đã duyệt --</option>
             {options.map(item => <option key={item.id} value={item.id}>{item.code}</option>)}
           </select>
         </label>
-        <label className="field">Mã phiếu xuất<input readOnly value="Tự động cấp khi lập" /></label>
+        <label className="field">Mã phiếu xuất<input readOnly value={issue?.code ?? 'Tự động cấp khi lập'} /></label>
         <label className="field">Ngày lập<input readOnly value={formatTime(vietnamToday())} /></label>
         <label className="field">Người nhận<input readOnly value={request?.receiver ?? ''} /></label>
         <label className="field">Bộ phận<input readOnly value={request?.department ?? ''} /></label>
@@ -77,12 +78,12 @@ export default function CreateStockIssueForm({ request, choices = [], onPick, su
           </tr>)}</tbody>
         </table></div>
         <p className={'notice issue-check ' + (allMatch ? 'success' : 'warning')} role="status">{allMatch
-          ? `Đã đối chiếu đủ ${total} sản phẩm. Đề nghị gốc chưa có phiếu xuất tương ứng.`
+          ? `Đã đối chiếu đủ ${total} sản phẩm.` + (issue ? '' : ' Đề nghị gốc chưa có phiếu xuất tương ứng.')
           : 'Cấp phát toàn bộ: số xuất của từng dòng phải bằng số đã duyệt.'}</p>
       </>}
       <IssueError error={error} />
     </section>
 
-    <p className="notice">Phiếu xuất sau khi lập sẽ chờ Quản lý kho duyệt. Tồn thực tế và lượng giữ chỗ chưa thay đổi.</p>
+    <p className="notice">Phiếu xuất sau khi {issue ? 'gửi lại' : 'lập'} sẽ chờ Quản lý kho duyệt. Tồn thực tế và lượng giữ chỗ chưa thay đổi.</p>
   </form>
 }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import { getRequest, listRequests } from '../requests/requestApi.js'
-import { ISSUE_STATUS_LABELS, documentId } from './issueFormat.js'
+import { ISSUE_BADGES, ISSUE_STATUS_LABELS, documentId } from './issueFormat.js'
 import { loadIssueRows } from './issueRows.js'
 import CreateStockIssueForm from './CreateStockIssueForm.jsx'
 import StockIssueDetail from './StockIssueDetail.jsx'
@@ -10,7 +10,6 @@ import IssueError from './IssueError.jsx'
 import './issues.css'
 
 const roles = { CLERK: 'Thủ kho', MANAGER: 'Quản lý kho' }
-const issueBadge = { PENDING: 'pending', READY: 'approved', COMPLETED: 'completed' }
 const DAY = 86400000
 
 // Vai trò lấy từ phiên đăng nhập (/api/auth/me). Máy chủ vẫn kiểm tra quyền ở từng API.
@@ -83,6 +82,7 @@ function IssueBoard({ role, navigate }) {
     && (!filters.status || issue.status === filters.status)
     && (!filters.since || (issue.createdAt && new Date(issue.createdAt) >= filters.since)))
   const action = issue => role === 'CLERK' && issue.status === 'READY' ? 'Xác nhận bàn giao'
+    : role === 'CLERK' && issue.status === 'NEEDS_INFO' ? 'Bổ sung'
     : role === 'MANAGER' && issue.status === 'PENDING' ? 'Duyệt phiếu' : 'Chi tiết'
 
   function applyFilters(event) {
@@ -123,7 +123,7 @@ function IssueBoard({ role, navigate }) {
           <td className="code">{issue.code ?? 'PX-' + String(request.issueId).padStart(4, '0')}</td>
           <td>{request.code}</td><td>{request.department}</td>
           <td>{request.lines.reduce((sum, line) => sum + line.quantity, 0)}</td>
-          <td>{issue.status ? <span className={'badge ' + issueBadge[issue.status]}>{ISSUE_STATUS_LABELS[issue.status]}</span> : <span className="badge">Chưa đọc được</span>}</td>
+          <td>{issue.status ? <span className={'badge ' + ISSUE_BADGES[issue.status]}>{ISSUE_STATUS_LABELS[issue.status]}</span> : <span className="badge">Chưa đọc được</span>}</td>
           <td><button className="table-link" onClick={() => navigate('issues', String(request.issueId))}>{issue.status ? action(issue) : 'Chi tiết'}</button></td>
         </tr>)}</tbody>
       </table></div> : <p className="empty-state">{rows.length ? 'Không có phiếu xuất phù hợp bộ lọc.' : 'Chưa có phiếu xuất nào.'}</p>)}

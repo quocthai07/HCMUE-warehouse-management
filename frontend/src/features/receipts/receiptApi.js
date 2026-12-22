@@ -2,7 +2,7 @@ import { request } from '../../api.js'
 import { documentId } from '../requests/requestFormat.js'
 
 // UC08 · BM04: thủ kho lập phiếu nhập, quản lý duyệt mới cộng tồn hàng đạt.
-export const RECEIPT_STATUS_LABELS = { PENDING: 'Chờ duyệt', APPROVED: 'Đã nhập kho', REJECTED: 'Bị từ chối' }
+export const RECEIPT_STATUS_LABELS = { PENDING: 'Chờ duyệt', NEEDS_INFO: 'Chờ bổ sung', APPROVED: 'Đã nhập kho', REJECTED: 'Bị từ chối' }
 
 const messages = {
   400: 'Dữ liệu phiếu nhập chưa hợp lệ.',
@@ -30,13 +30,32 @@ export const createReceipt = async body => checked(await request('/receipts', { 
 export const approveReceipt = async id => checked(await request(receiptPath(id) + '/approve', { method: 'POST', messages }))
 export const rejectReceipt = async (id, reason) =>
   checked(await request(receiptPath(id) + '/reject', { method: 'POST', body: { reason }, messages }))
+export const requestReceiptInfo = async (id, reason) =>
+  checked(await request(receiptPath(id) + '/request-info', { method: 'POST', body: { reason }, messages }))
+export const resubmitReceipt = async (id, body) =>
+  checked(await request(receiptPath(id) + '/resubmit', { method: 'POST', body, messages }))
+export const reconcileReceipt = async (id, body) =>
+  checked(await request(receiptPath(id) + '/reconcile', { method: 'POST', body, messages }))
 
-/** RBTV6 ở trình duyệt: thực nhận = đạt + lỗi, không vượt số chứng từ. Trả lỗi đầu tiên hoặc ''. */
-export function receiptLineProblem({ sku, documentQuantity, acceptedQuantity, damagedQuantity }) {
-  const [doc, ok, bad] = [documentQuantity, acceptedQuantity, damagedQuantity].map(v => (String(v).trim() === '' ? NaN : Number(v)))
+export async function listSuppliers(signal) {
+  const data = await request('/suppliers', { signal, messages })
+  if (!Array.isArray(data)) throw new Error('Phản hồi danh sách nhà cung cấp không đúng định dạng.')
+  return data
+}
+
+export const createSupplier = body => request('/suppliers', { method: 'POST', body, messages })
+export const updateSupplier = (id, body) => request('/suppliers/' + id, { method: 'PUT', body, messages })
+
+/** RBTV6 ở trình duyệt: thực nhận = đạt + lỗi. Giao thừa hợp lệ khi có lý do. Trả lỗi đầu tiên hoặc ''. */
+export function receiptLineProblem({ sku, documentQuantity, receivedQuantity, acceptedQuantity, damagedQuantity }) {
+  const [doc, got, ok, bad] = [documentQuantity, receivedQuantity, acceptedQuantity, damagedQuantity]
+    .map(v => (String(v).trim() === '' ? NaN : Number(v)))
   if (!sku) return 'Vui lòng chọn mặt hàng cho tất cả các dòng.'
   if (!Number.isInteger(doc) || doc <= 0) return `Dòng ${sku}: số theo chứng từ phải là số nguyên dương.`
-  if (!Number.isInteger(ok) || ok < 0 || !Number.isInteger(bad) || bad < 0) return `Dòng ${sku}: số đạt và số lỗi phải là số nguyên không âm.`
-  if (ok + bad > doc) return `Dòng ${sku}: thực nhận (${ok + bad}) vượt số theo chứng từ (${doc}).`
+  if ([got, ok, bad].some(v => !Number.isInteger(v) || v < 0)) return `Dòng ${sku}: thực nhận, đạt và lỗi phải là số nguyên không âm.`
+  if (ok + bad !== got) return `Dòng ${sku}: thực nhận (${got}) phải bằng đạt chuẩn (${ok}) + lỗi (${bad}).`
   return ''
 }
+
+export const lineHasDiscrepancy = line =>
+  Number(line.receivedQuantity) !== Number(line.documentQuantity) || Number(line.damagedQuantity) > 0

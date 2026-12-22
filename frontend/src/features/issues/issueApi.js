@@ -1,5 +1,5 @@
 import { request as apiRequest } from '../../api.js'
-import { documentId } from './issueFormat.js'
+import { ISSUE_STATUS_LABELS, documentId } from './issueFormat.js'
 
 const errors = {
   400: 'Dữ liệu phiếu chưa hợp lệ.',
@@ -12,7 +12,7 @@ const errors = {
 // Gọi qua lớp API dùng chung (Bearer, xử lý hết phiên), giữ thông báo lỗi riêng của BM03.
 async function request(path, options = {}) {
   const data = await apiRequest(path, { ...options, messages: errors })
-  if (!data?.id || !/^PX-\d+$/.test(data.code) || !['PENDING', 'READY', 'COMPLETED'].includes(data.status) || !Array.isArray(data.lines)) {
+  if (!data?.id || !/^PX-\d+$/.test(data.code) || !(data.status in ISSUE_STATUS_LABELS) || !Array.isArray(data.lines)) {
     throw new Error('Phản hồi không đúng định dạng phiếu xuất. Hãy kiểm tra cấu hình API.')
   }
   return data
@@ -23,5 +23,8 @@ export const getIssue = async (issueId, signal) => request(issuePath(issueId), {
 export const createIssue = (requestId, body) =>
   request('/requests/' + documentId(requestId, 'DX') + '/issues', { method: 'POST', body })
 export const approveIssue = issueId => request(issuePath(issueId) + '/approve', { method: 'POST' })
+export const rejectIssue = (issueId, reason) => request(issuePath(issueId) + '/reject', { method: 'POST', body: { reason } })
+export const requestIssueInfo = (issueId, reason) => request(issuePath(issueId) + '/request-info', { method: 'POST', body: { reason } })
+export const resubmitIssue = (issueId, body) => request(issuePath(issueId) + '/resubmit', { method: 'POST', body })
 export const completeIssue = (issueId, body) =>
   request(issuePath(issueId) + '/complete', { method: 'POST', body })
