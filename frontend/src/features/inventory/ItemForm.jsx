@@ -12,6 +12,7 @@ export default function ItemForm({ item, onSaved, onClose }) {
     unit: item?.unit ?? '',
     specification: item?.specification ?? '',
     minimumStock: item ? String(item.minimumStock) : '0',
+    reason: '',
   }))
   const [categories, setCategories] = useState(null)
   const [error, setError] = useState('')
@@ -37,6 +38,7 @@ export default function ItemForm({ item, onSaved, onClose }) {
       unit: form.unit.trim(),
       specification: form.specification.trim() || null,
       minimumStock: Number(form.minimumStock),
+      reason: form.reason.trim(),
     }
     setBusy(true)
     try {
@@ -75,6 +77,9 @@ export default function ItemForm({ item, onSaved, onClose }) {
         </label>
         <label className="field">Quy cách (không bắt buộc)
           <input value={form.specification} onChange={edit('specification')} maxLength={250} disabled={busy} />
+        </label>
+        <label className="field span-2">Lý do {creating ? 'thêm' : 'sửa'}
+          <input value={form.reason} onChange={edit('reason')} maxLength={250} disabled={busy} required />
         </label>
       </div>
       {creating && <p className="muted">Mặt hàng mới có tồn bằng 0. Tồn chỉ tăng khi phiếu nhập kho được quản lý duyệt.</p>}

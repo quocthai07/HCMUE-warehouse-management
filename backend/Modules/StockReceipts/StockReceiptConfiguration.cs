@@ -54,6 +54,8 @@ public class StockReceiptLineConfiguration : IEntityTypeConfiguration<StockRecei
         builder.HasKey(x => new { x.ReceiptId, x.Sku });
         builder.Property(x => x.ReceiptId).HasColumnName("receipt_id");
         builder.Property(x => x.Sku).HasColumnName("sku").HasMaxLength(32);
+        builder.Property(x => x.ItemName).HasColumnName("item_name").HasMaxLength(120);
+        builder.Property(x => x.Unit).HasColumnName("unit").HasMaxLength(20);
         builder.Property(x => x.DocumentQuantity).HasColumnName("document_quantity");
         builder.Property(x => x.ReceivedQuantity).HasColumnName("received_quantity");
         builder.Property(x => x.AcceptedQuantity).HasColumnName("accepted_quantity");

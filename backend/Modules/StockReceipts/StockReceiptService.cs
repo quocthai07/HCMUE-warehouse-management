@@ -12,14 +12,14 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
     {
         var receipts = await db.Set<StockReceipt>().AsNoTracking().Include(r => r.Lines).Include(r => r.Reconciliations)
             .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id).ToListAsync(ct);
-        return await ToDtosAsync(receipts, ct);
+        return receipts.Select(ToDto).ToList();
     }
 
     public async Task<StockReceiptDto?> GetAsync(long receiptId, CancellationToken ct)
     {
         var receipt = await db.Set<StockReceipt>().AsNoTracking().Include(r => r.Lines).Include(r => r.Reconciliations)
             .FirstOrDefaultAsync(r => r.Id == receiptId, ct);
-        return receipt is null ? null : (await ToDtosAsync([receipt], ct))[0];
+        return receipt is null ? null : ToDto(receipt);
     }
 
     public async Task<StockReceiptDto> CreateAsync(CreateStockReceiptRequest body, long actorId, CancellationToken ct)
@@ -31,7 +31,7 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
         db.Add(receipt);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return (await ToDtosAsync([receipt], ct))[0];
+        return ToDto(receipt);
     }
 
     public async Task<StockReceiptDto> ResubmitAsync(long receiptId, CreateStockReceiptRequest body, long actorId, CancellationToken ct)
@@ -61,7 +61,7 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return (await ToDtosAsync([receipt], ct))[0];
+        return ToDto(receipt);
     }
 
     public async Task<StockReceiptDto> ApproveAsync(long receiptId, long actorId, CancellationToken ct)
@@ -79,7 +79,7 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
         receipt.Approve(actorId, Now());
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return (await ToDtosAsync([receipt], ct))[0];
+        return ToDto(receipt);
     }
 
     public Task<StockReceiptDto> RejectAsync(long receiptId, RejectStockReceiptRequest body, long actorId, CancellationToken ct) =>
@@ -116,7 +116,7 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
         });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return (await ToDtosAsync([receipt], ct))[0];
+        return ToDto(receipt);
     }
 
     async Task<StockReceiptDto> ReviewAsync(long receiptId, RejectStockReceiptRequest body, long actorId, string label,
@@ -130,7 +130,7 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
         decide(receipt, reason, Now());
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return (await ToDtosAsync([receipt], ct))[0];
+        return ToDto(receipt);
     }
 
     async Task<StockReceipt> LockAsync(long receiptId, CancellationToken ct)
@@ -181,6 +181,9 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
         var inactive = lines.Where(l => !items[l.Sku].IsActive).Select(l => l.Sku).ToList();
         if (inactive.Count > 0) throw BadRequest($"Mặt hàng đã ngưng áp dụng: {string.Join(", ", inactive)}.");
 
+        foreach (var line in lines)
+            (line.ItemName, line.Unit) = (items[line.Sku].Name, items[line.Sku].Unit);
+
         return new StockReceipt
         {
             SupplierId = supplier.Id,
@@ -219,23 +222,17 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
         return result.OrderBy(l => l.Sku, StringComparer.Ordinal).ToList();
     }
 
-    async Task<List<StockReceiptDto>> ToDtosAsync(List<StockReceipt> receipts, CancellationToken ct)
-    {
-        var skus = receipts.SelectMany(r => r.Lines).Select(l => l.Sku).Distinct().ToArray();
-        var items = await db.Set<Item>().AsNoTracking().Where(i => skus.Contains(i.Sku)).ToDictionaryAsync(i => i.Sku, ct);
-        return receipts.Select(r => new StockReceiptDto(
-            r.Id, $"PN-{r.Id:D4}", r.Status, r.SupplierId, r.SupplierName, r.DeliveredBy, r.DeliveredOn, r.DeliveryNote,
-            r.DiscrepancyReason, r.IsolationArea, r.Notes,
-            r.CreatedById, r.CreatedAt, r.ReviewedById, r.ReviewedAt, r.RejectionReason,
-            r.Lines.OrderBy(l => l.Sku, StringComparer.Ordinal).Select(l => new StockReceiptLineDto(
-                l.Sku, items[l.Sku].Name, items[l.Sku].Unit, l.DocumentQuantity, l.ReceivedQuantity,
-                l.AcceptedQuantity, l.DamagedQuantity,
-                Math.Max(l.DocumentQuantity - l.ReceivedQuantity, 0),
-                Math.Max(l.ReceivedQuantity - l.DocumentQuantity, 0))).ToList(),
-            r.Reconciliations.OrderBy(x => x.RecordedAt).ThenBy(x => x.Id).Select(x => new StockReceiptReconciliationDto(
-                x.Id, x.ContactName, x.OccurredAt, x.Outcome, x.ActionTaken, x.RecordedById, x.RecordedAt)).ToList()
-        )).ToList();
-    }
+    static StockReceiptDto ToDto(StockReceipt r) => new(
+        r.Id, $"PN-{r.Id:D4}", r.Status, r.SupplierId, r.SupplierName, r.DeliveredBy, r.DeliveredOn, r.DeliveryNote,
+        r.DiscrepancyReason, r.IsolationArea, r.Notes,
+        r.CreatedById, r.CreatedAt, r.ReviewedById, r.ReviewedAt, r.RejectionReason,
+        r.Lines.OrderBy(l => l.Sku, StringComparer.Ordinal).Select(l => new StockReceiptLineDto(
+            l.Sku, l.ItemName, l.Unit, l.DocumentQuantity, l.ReceivedQuantity,
+            l.AcceptedQuantity, l.DamagedQuantity,
+            Math.Max(l.DocumentQuantity - l.ReceivedQuantity, 0),
+            Math.Max(l.ReceivedQuantity - l.DocumentQuantity, 0))).ToList(),
+        r.Reconciliations.OrderBy(x => x.RecordedAt).ThenBy(x => x.Id).Select(x => new StockReceiptReconciliationDto(
+            x.Id, x.ContactName, x.OccurredAt, x.Outcome, x.ActionTaken, x.RecordedById, x.RecordedAt)).ToList());
 
     static DateOnly VietnamToday() =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Ho_Chi_Minh").Date);

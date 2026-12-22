@@ -47,6 +47,8 @@ public class StockReceiptLine
 {
     public long ReceiptId { get; set; }
     public string Sku { get; set; } = "";
+    public string ItemName { get; set; } = "";
+    public string Unit { get; set; } = "";
     public int DocumentQuantity { get; set; }
     public int ReceivedQuantity { get; set; }
     public int AcceptedQuantity { get; set; }

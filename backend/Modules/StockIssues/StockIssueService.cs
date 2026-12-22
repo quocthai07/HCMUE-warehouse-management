@@ -17,7 +17,7 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         var query = db.Set<StockIssue>().AsNoTracking().Include(i => i.Request).Include(i => i.Lines);
         var issues = await (string.IsNullOrWhiteSpace(status) ? query : query.Where(i => i.Status == status))
             .OrderByDescending(i => i.CreatedAt).ThenByDescending(i => i.Id).ToListAsync(ct);
-        return await ToDtosAsync(issues, ct);
+        return issues.Select(ToDto).ToList();
     }
 
     public async Task<StockIssueDto?> GetAsync(long issueId, CancellationToken ct)
@@ -25,7 +25,7 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         var issue = await db.Set<StockIssue>().AsNoTracking()
             .Include(i => i.Request).Include(i => i.Lines)
             .FirstOrDefaultAsync(i => i.Id == issueId, ct);
-        return issue is null ? null : await ToDtoAsync(issue, ct);
+        return issue is null ? null : ToDto(issue);
     }
 
     public async Task<StockIssueDto> CreateAsync(long requestId, CreateStockIssueRequest body, long actorId, CancellationToken ct)
@@ -50,13 +50,21 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         if (mismatches.Count > 0) throw BadRequest("Hàng đã soạn không khớp phiếu gốc.", mismatches);
         await stock.CheckReservedAsync(approved, ct);
 
+        var items = await db.Set<Item>().AsNoTracking()
+            .Where(i => approved.Keys.Contains(i.Sku)).ToDictionaryAsync(i => i.Sku, ct);
         var issue = new StockIssue
         {
             RequestId = requestId,
             Request = request,
             CreatedById = actorId,
             CreatedAt = Now(),
-            Lines = approved.Select(a => new StockIssueLine { Sku = a.Key, ApprovedQuantity = a.Value }).ToList(),
+            Lines = approved.Select(a => new StockIssueLine
+            {
+                Sku = a.Key,
+                ItemName = items[a.Key].Name,
+                Unit = items[a.Key].Unit,
+                ApprovedQuantity = a.Value,
+            }).ToList(),
         };
         db.Add(issue);
         try
@@ -68,7 +76,7 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
             throw Conflict(ErrorCodes.IssueAlreadyExists, "Đề xuất đã có phiếu xuất.");
         }
         await tx.CommitAsync(ct);
-        return await ToDtoAsync(issue, ct);
+        return ToDto(issue);
     }
 
     public async Task<StockIssueDto> ApproveAsync(long issueId, long actorId, CancellationToken ct)
@@ -84,7 +92,7 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         issue.Approve(actorId, Now());
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return await ToDtoAsync(issue, ct);
+        return ToDto(issue);
     }
 
     public Task<StockIssueDto> RejectAsync(long issueId, ReviewStockIssueRequest body, long actorId, CancellationToken ct) =>
@@ -113,7 +121,7 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         issue.Status = StockIssueStatus.Pending;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return await ToDtoAsync(issue, ct);
+        return ToDto(issue);
     }
 
     async Task<StockIssueDto> ReviewAsync(long issueId, ReviewStockIssueRequest body, long actorId, string label,
@@ -132,7 +140,7 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         decide(issue, reason);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return await ToDtoAsync(issue, ct);
+        return ToDto(issue);
     }
 
     public async Task<StockIssueDto> CompleteAsync(long issueId, CompleteStockIssueRequest body, long actorId, CancellationToken ct)
@@ -140,7 +148,7 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var issue = await LockIssueAsync(issueId, ct);
 
-        if (issue.Status == StockIssueStatus.Completed) return await ToDtoAsync(issue, ct);
+        if (issue.Status == StockIssueStatus.Completed) return ToDto(issue);
         if (issue.Status != StockIssueStatus.Ready)
             throw Conflict(ErrorCodes.InvalidState, "Phiếu xuất chưa được phép bàn giao.");
 
@@ -166,7 +174,7 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return await ToDtoAsync(issue, ct);
+        return ToDto(issue);
     }
 
     async Task<StockIssue> LockIssueAsync(long issueId, CancellationToken ct)
@@ -192,17 +200,7 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
         return approved;
     }
 
-    async Task<StockIssueDto> ToDtoAsync(StockIssue i, CancellationToken ct) => (await ToDtosAsync([i], ct))[0];
-
-    async Task<List<StockIssueDto>> ToDtosAsync(List<StockIssue> issues, CancellationToken ct)
-    {
-        var skus = issues.SelectMany(i => i.Lines).Select(l => l.Sku).Distinct().ToList();
-        var items = await db.Set<Item>().AsNoTracking()
-            .Where(x => skus.Contains(x.Sku)).ToDictionaryAsync(x => x.Sku, ct);
-        return issues.Select(i => ToDto(i, items)).ToList();
-    }
-
-    static StockIssueDto ToDto(StockIssue i, Dictionary<string, Item> items)
+    static StockIssueDto ToDto(StockIssue i)
     {
         var r = i.Request;
         return new StockIssueDto(
@@ -210,7 +208,7 @@ public class StockIssueService(WarehouseDbContext db, StockService stock)
             r.Department, r.Receiver, r.Purpose, i.CreatedAt, i.CreatedById, i.Status,
             i.ApprovedById, i.ApprovedAt,
             i.Lines.OrderBy(l => l.Sku, StringComparer.Ordinal)
-                .Select(l => new StockIssueLineDto(l.Sku, items[l.Sku].Name, items[l.Sku].Unit, l.ApprovedQuantity, l.IssuedQuantity))
+                .Select(l => new StockIssueLineDto(l.Sku, l.ItemName, l.Unit, l.ApprovedQuantity, l.IssuedQuantity))
                 .ToList(),
             i.SignedReceipt, i.ConditionNote, i.Notes, i.LeftAt, i.HandedOverById, i.CompletedAt, i.RejectionReason);
     }

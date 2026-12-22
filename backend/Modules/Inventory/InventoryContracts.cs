@@ -8,8 +8,11 @@ public record CategoryDto(long Id, string Name, string? Description);
 
 public record SaveCategoryRequest(string? Name, string? Description);
 
-public record CreateItemRequest(string? Sku, string? Name, long CategoryId, string? Unit, string? Specification, int MinimumStock);
+public record CreateItemRequest(string? Sku, string? Name, long CategoryId, string? Unit, string? Specification, int MinimumStock,
+    string? Reason);
 
-public record UpdateItemRequest(string? Name, long CategoryId, string? Unit, string? Specification, int MinimumStock);
+public record UpdateItemRequest(string? Name, long CategoryId, string? Unit, string? Specification, int MinimumStock, string? Reason);
+
+public record ItemReasonRequest(string? Reason);
 
 public record StockShortage(string Sku, int Requested, int Available);

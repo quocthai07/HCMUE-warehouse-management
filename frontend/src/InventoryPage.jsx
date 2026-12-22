@@ -3,7 +3,8 @@ import { readInventory } from './api.js'
 import Icon from './Icon.jsx'
 import PageHeader from './PageHeader.jsx'
 import ItemForm from './features/inventory/ItemForm.jsx'
-import { deleteItem, reactivateItem } from './features/inventory/itemApi.js'
+import CategoryManager from './features/inventory/CategoryManager.jsx'
+import ItemStatusDialog from './features/inventory/ItemStatusDialog.jsx'
 import './management.css'
 
 const fmt = value => Number(value || 0).toLocaleString('vi-VN')
@@ -13,9 +14,8 @@ const fold = value => String(value ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '
 // view "catalog" = Danh mục quà (BM01: ngưỡng, trạng thái áp dụng); view "inventory" = Tra cứu tồn kho.
 export default function InventoryPage({ view = 'inventory', role, initialSearch = '', lowOnly = false }) {
   const catalog = view === 'catalog'
-  // Cảnh báo tồn thấp chỉ dành cho thủ kho và quản lý kho. API /items chỉ mở cho quản lý.
+  // Cảnh báo tồn thấp và ghi danh mục (API /items, /categories) dành cho thủ kho và quản lý kho.
   const staff = role === 'CLERK' || role === 'MANAGER'
-  const manager = role === 'MANAGER'
   const [items, setItems] = useState(null)
   const [error, setError] = useState(null)
   const [reload, setReload] = useState(0)
@@ -23,8 +23,8 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
   const [filters, setFilters] = useState({ search: initialSearch, category: '', status: catalog ? 'active' : staff && lowOnly ? 'low' : '' })
   const [editing, setEditing] = useState(null) // null | 'new' | mặt hàng đang sửa
   const [notice, setNotice] = useState('')
-  const [actionError, setActionError] = useState('')
-  const [busySku, setBusySku] = useState('')
+  const [toggling, setToggling] = useState(null) // mặt hàng đang ngưng hoặc áp dụng lại
+  const [managingCategories, setManagingCategories] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -37,27 +37,6 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
   // Người yêu cầu không thấy mặt hàng ngưng áp dụng; thủ kho, quản lý vẫn thấy để tra lịch sử.
   const all = (items ?? []).filter(item => staff || item.isActive !== false)
   const refresh = () => { setItems(null); setReload(value => value + 1) }
-
-  async function toggleActive(item) {
-    const deactivating = item.isActive !== false
-    if (deactivating && !window.confirm(`Ngưng áp dụng ${item.sku} · ${item.name}? Mặt hàng chưa phát sinh chứng từ và không còn tồn sẽ bị xóa hẳn.`)) return
-    setBusySku(item.sku); setActionError(''); setNotice('')
-    try {
-      if (!deactivating) {
-        await reactivateItem(item.sku)
-        setNotice(`Đã áp dụng lại ${item.sku}.`)
-      } else if (await deleteItem(item.sku) === null) {
-        setNotice(`Đã xóa ${item.sku} vì chưa phát sinh chứng từ nào.`)
-      } else {
-        setNotice(`Đã ngưng áp dụng ${item.sku}. Lịch sử chứng từ được giữ nguyên.`)
-      }
-      refresh()
-    } catch (err) {
-      setActionError(err.message)
-    } finally {
-      setBusySku('')
-    }
-  }
 
   const categories = [...new Set(all.map(item => item.category))].sort((a, b) => a.localeCompare(b, 'vi'))
   const { search, category, status } = filters
@@ -86,7 +65,10 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
   return <div className="management-page">
     {catalog
       ? <PageHeader title="Danh mục quà lưu niệm" note="BM01 · Quản lý mã SKU, nhóm hàng, đơn vị tính và ngưỡng tồn">
-        {manager && <button className="btn btn-primary" onClick={() => { setNotice(''); setEditing('new') }}><Icon name="plus" size={18} />Thêm mặt hàng</button>}
+        {staff && <>
+          <button className="btn btn-secondary" onClick={() => { setNotice(''); setManagingCategories(true) }}><Icon name="grid" size={18} />Nhóm hàng</button>
+          <button className="btn btn-primary" onClick={() => { setNotice(''); setEditing('new') }}><Icon name="plus" size={18} />Thêm mặt hàng</button>
+        </>}
       </PageHeader>
       : <PageHeader title="Tra cứu tồn kho" note="Tra cứu theo mã SKU, tên và nhóm quà lưu niệm" />}
 
@@ -112,7 +94,6 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
     </section>
 
     {notice && <p className="notice success" role="status">{notice}</p>}
-    {actionError && <p className="error-banner" role="alert">{actionError}</p>}
 
     <section className="panel" aria-labelledby="stock-table-title">
       <h2 id="stock-table-title">{catalog ? 'Danh sách mặt hàng' : 'Kết quả tra cứu'}</h2>
@@ -125,7 +106,7 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
             <th scope="col">Mã SKU</th><th scope="col">Tên mặt hàng</th><th scope="col">Nhóm</th><th scope="col">ĐVT</th>
             {catalog ? <>
               <th scope="col">Ngưỡng tối thiểu</th><th scope="col">Trạng thái</th>
-              {manager && <th scope="col">Thao tác</th>}
+              {staff && <th scope="col">Thao tác</th>}
             </> : <>
               <th scope="col">Tồn thực tế</th><th scope="col">Giữ chỗ</th><th scope="col">Khả dụng</th>{staff && <th scope="col">Cảnh báo</th>}
             </>}
@@ -135,9 +116,9 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
             {catalog ? <>
               <td>{fmt(item.minimumStock)}</td>
               <td>{item.isActive === false ? <span className="badge">Ngưng áp dụng</span> : <span className="badge ok">Đang áp dụng</span>}</td>
-              {manager && <td className="mg-row-actions">
-                <button className="table-link" onClick={() => { setNotice(''); setEditing(item) }} disabled={busySku === item.sku}>Sửa</button>
-                <button className="table-link" onClick={() => toggleActive(item)} disabled={busySku === item.sku}>
+              {staff && <td className="mg-row-actions">
+                <button className="table-link" onClick={() => { setNotice(''); setEditing(item) }}>Sửa</button>
+                <button className="table-link" onClick={() => { setNotice(''); setToggling(item) }}>
                   {item.isActive === false ? 'Áp dụng lại' : 'Ngưng'}
                 </button>
               </td>}
@@ -157,6 +138,15 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
     </section>
 
     {!catalog && <p className="notice">Cấp phát toàn bộ: chỉ gửi đề nghị khi tất cả mặt hàng có đủ tồn khả dụng.</p>}
+
+    {managingCategories && <CategoryManager onClose={() => setManagingCategories(false)} onSaved={refresh} />}
+
+    {toggling && <ItemStatusDialog item={toggling} onClose={() => setToggling(null)}
+      onSaved={deactivated => {
+        setNotice(deactivated ? `Đã ngưng áp dụng ${toggling.sku}. Lịch sử chứng từ được giữ nguyên.` : `Đã áp dụng lại ${toggling.sku}.`)
+        setToggling(null)
+        refresh()
+      }} />}
 
     {editing && <ItemForm item={editing === 'new' ? null : editing} onClose={() => setEditing(null)}
       onSaved={(saved, created) => {

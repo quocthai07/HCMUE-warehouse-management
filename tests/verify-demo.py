@@ -340,7 +340,8 @@ def check_receipts(env, url, clerk, manager):
 
 
 def check_catalog(env, url, clerk, manager):
-    """BM01: T04 create/edit by C and M, T05 deactivate keeps history and blocks new BM02, T06 filters and scope."""
+    """BM01: T04 create/edit with reason and actor, T05 deactivate keeps history and blocks new BM02, T06 filters and scope,
+    T41 old BM03/BM04 lines keep the item name and unit they were created with."""
     requester = login(url, env, "demo_yeucau", "REQUESTER")
     group = call(url, "/categories", "POST", clerk, {"name": "Quà tặng", "description": "Quà hội nghị"}, 201)
     call(url, "/categories", "POST", requester, {"name": "X"}, 403)
@@ -349,14 +350,25 @@ def check_catalog(env, url, clerk, manager):
                 {"name": "Quà tặng", "description": "Quà khách mời"})["description"] == "Quà khách mời"
     assert any(c["id"] == group["id"] for c in call(url, "/categories", token=requester))
 
-    item = {"sku": "mu-01", "name": "Mũ HCMUE", "categoryId": group["id"], "unit": "Cái", "minimumStock": 2}
+    item = {"sku": "mu-01", "name": "Mũ HCMUE", "categoryId": group["id"], "unit": "Cái", "minimumStock": 2,
+            "reason": " Hàng mới "}
     assert call(url, "/items", "POST", clerk, item, 201)["sku"] == "MU-01"
     call(url, "/items", "POST", requester, item, 403)
     assert call(url, "/items", "POST", manager, item, 409)["code"] == "SKU_ALREADY_EXISTS"
-    for bad in [{**item, "sku": "MU-02", "minimumStock": -1}, {**item, "sku": "MU-02", "categoryId": 999999}]:
+    for bad in [{**item, "sku": "MU-02", "minimumStock": -1}, {**item, "sku": "MU-02", "categoryId": 999999},
+                {**item, "sku": "MU-02", "reason": "  "}]:
         call(url, "/items", "POST", clerk, bad, 400)
     assert call(url, "/items/MU-01", "PUT", manager, {**item, "name": "Mũ lưỡi trai"})["name"] == "Mũ lưỡi trai"
+    call(url, "/items/MU-01", "PUT", manager, {**item, "reason": None}, 400)
     call(url, "/items/MU-01", "DELETE", clerk, status=403)
+    call(url, "/items", "POST", manager, {**item, "sku": "TAM"}, 201)
+    call(url, "/items/TAM", "DELETE", manager, status=204)
+    clerk_id, manager_id = (call(url, "/auth/me", token=t)["id"] for t in (clerk, manager))
+    history = lambda key: sql(env, "SELECT action,actor_id,reason,before_data->>'name',after_data->>'name' "
+                              f"FROM audit_events WHERE entity_type='ITEM' AND entity_key='{key}' ORDER BY id").splitlines()
+    assert history("MU-01") == [f"CREATE|{clerk_id}|Hàng mới||Mũ HCMUE", f"UPDATE|{manager_id}|Hàng mới|Mũ HCMUE|Mũ lưỡi trai"]
+    assert history("TAM") == [f"CREATE|{manager_id}|Hàng mới||Mũ HCMUE", f"DELETE|{manager_id}||Mũ HCMUE|"]
+    assert history("MU-02") == []
 
     sku = lambda rows: [r["sku"] for r in rows]
     assert sku(call(url, "/inventory?query=mu-0", token=clerk)) == ["MU-01"]
@@ -369,7 +381,14 @@ def check_catalog(env, url, clerk, manager):
 
     receipt_id = int(sql(env, "SELECT min(receipt_id) FROM stock_receipt_lines WHERE sku='LY-SU'"))
     before = call(url, "/inventory?query=LY-SU", token=clerk)[0]
-    off = call(url, "/items/LY-SU/deactivate", "POST", clerk)
+    documents = [call(url, p, token=manager)["lines"] for p in (f"/receipts/{receipt_id}", "/issues/1")]
+    call(url, "/items/LY-SU", "PUT", manager, {"name": "Ly sứ mới", "categoryId": before["categoryId"], "unit": "Hộp",
+         "minimumStock": before["minimumStock"], "reason": "Đổi tên"})
+    assert documents == [call(url, p, token=manager)["lines"] for p in (f"/receipts/{receipt_id}", "/issues/1")]
+    assert all(l["name"] == "Ly sứ HCMUE" and l["unit"] == "Cái" for lines in documents for l in lines if l["sku"] == "LY-SU")
+    call(url, "/items/LY-SU/deactivate", "POST", clerk, {"reason": " "}, 400)
+    off = call(url, "/items/LY-SU/deactivate", "POST", clerk, {"reason": "Hết mẫu"})
+    assert call(url, "/items/LY-SU/deactivate", "POST", clerk, {"reason": "Lặp"}) == off
     assert off["isActive"] is False and (off["onHand"], off["reserved"]) == (before["onHand"], before["reserved"])
     assert "LY-SU" not in sku(call(url, "/inventory", token=requester))
     assert sku(call(url, "/inventory?isActive=false", token=manager)) == ["LY-SU"]
@@ -377,8 +396,12 @@ def check_catalog(env, url, clerk, manager):
     needed = (datetime.now(timezone(timedelta(hours=7))).date() + timedelta(days=1)).isoformat()
     call(url, "/requests", "POST", requester, {"department": "Phòng CTSV", "receiver": "Anh Minh", "purpose": "Quà",
          "neededOn": needed, "lines": [{"sku": "LY-SU", "quantity": 1}]}, 400)
-    assert call(url, "/items/LY-SU/reactivate", "POST", manager) == {**off, "isActive": True}
-    print("PASS  BM01 C/M write, R blocked, filters and R scope, deactivate keeps history and balance, blocks BM02", flush=True)
+    assert call(url, "/items/LY-SU/reactivate", "POST", manager, {"reason": "Có mẫu mới"}) == {**off, "isActive": True}
+    assert sql(env, "SELECT action,old_status,new_status,actor_id,reason FROM audit_events WHERE entity_key='LY-SU' ORDER BY id").splitlines() == [
+        f"UPDATE|ACTIVE|ACTIVE|{manager_id}|Đổi tên", f"DEACTIVATE|ACTIVE|INACTIVE|{clerk_id}|Hết mẫu",
+        f"REACTIVATE|INACTIVE|ACTIVE|{manager_id}|Có mẫu mới"]
+    print("PASS  BM01 C/M write with reason and audit, R blocked, filters and R scope, deactivate keeps history, blocks BM02", flush=True)
+    print("PASS  T41 renamed item keeps its old name and unit on existing BM03 and BM04", flush=True)
 
 
 def main():

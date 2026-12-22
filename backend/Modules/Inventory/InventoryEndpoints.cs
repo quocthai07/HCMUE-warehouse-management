@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using WarehouseManagement.Common;
 
 namespace WarehouseManagement.Modules.Inventory;
 
@@ -21,19 +22,19 @@ public static class InventoryEndpoints
             service.UpdateCategoryAsync(categoryId, body, ct));
 
         var items = api.MapGroup("/items").RequireAuthorization(p => p.RequireRole("CLERK", "MANAGER"));
-        items.MapPost("", async (CreateItemRequest body, ItemService service, CancellationToken ct) =>
+        items.MapPost("", async (CreateItemRequest body, ClaimsPrincipal user, ItemService service, CancellationToken ct) =>
         {
-            var item = await service.CreateAsync(body, ct);
+            var item = await service.CreateAsync(body, user.ActorId(), ct);
             return Results.Created($"/api/items/{item.Sku}", item);
         });
-        items.MapPut("/{sku}", async (string sku, UpdateItemRequest body, ItemService service, CancellationToken ct) =>
-            Results.Ok(await service.UpdateAsync(sku, body, ct)));
-        items.MapPost("/{sku}/deactivate", async (string sku, ItemService service, CancellationToken ct) =>
-            Results.Ok(await service.DeactivateAsync(sku, ct)));
-        items.MapPost("/{sku}/reactivate", async (string sku, ItemService service, CancellationToken ct) =>
-            Results.Ok(await service.ReactivateAsync(sku, ct)));
-        items.MapDelete("/{sku}", async (string sku, ItemService service, CancellationToken ct) =>
-                await service.DeleteAsync(sku, ct) is { } deactivated ? Results.Ok(deactivated) : Results.NoContent())
+        items.MapPut("/{sku}", async (string sku, UpdateItemRequest body, ClaimsPrincipal user, ItemService service, CancellationToken ct) =>
+            Results.Ok(await service.UpdateAsync(sku, body, user.ActorId(), ct)));
+        items.MapPost("/{sku}/deactivate", async (string sku, ItemReasonRequest body, ClaimsPrincipal user, ItemService service, CancellationToken ct) =>
+            Results.Ok(await service.DeactivateAsync(sku, body, user.ActorId(), ct)));
+        items.MapPost("/{sku}/reactivate", async (string sku, ItemReasonRequest body, ClaimsPrincipal user, ItemService service, CancellationToken ct) =>
+            Results.Ok(await service.ReactivateAsync(sku, body, user.ActorId(), ct)));
+        items.MapDelete("/{sku}", async (string sku, ClaimsPrincipal user, ItemService service, CancellationToken ct) =>
+                await service.DeleteAsync(sku, user.ActorId(), ct) is { } deactivated ? Results.Ok(deactivated) : Results.NoContent())
             .RequireAuthorization(p => p.RequireRole("MANAGER"));
     }
 }
