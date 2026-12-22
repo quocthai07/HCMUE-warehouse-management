@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
-import { ISSUE_STATUS_LABELS, toVietnamIso, vietnamNowInput } from './issueFormat.js'
+import { ISSUE_STATUS_LABELS, leftAtIso, vietnamNowInput } from './issueFormat.js'
 import IssueError from './IssueError.jsx'
 
 // Xác nhận bàn giao BM03 (frame "Thủ kho · 09"): giao đủ số duyệt, ký nhận, ghi thời điểm rời kho.
@@ -25,7 +25,7 @@ export default function HandoverForm({ issue, busy, error, errors, onBack, onSub
       signedReceipt: signed,
       conditionNote: condition.trim(),
       notes: null,
-      leftAt: toVietnamIso(leftAt),
+      leftAt: leftAtIso(leftAt, issue.approvedAt),
       lines: issue.lines.map((line, i) => ({ sku: line.sku, issuedQuantity: Number(issued[i]) })),
     })
   }

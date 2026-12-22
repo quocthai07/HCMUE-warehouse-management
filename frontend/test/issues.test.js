@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyAction, createInitialState, reportRows } from '../src/warehouse.js'
 import { createIssue, approveIssue, completeIssue, getIssue } from '../src/features/issues/issueApi.js'
-import { documentId, lineErrors, issueRole, toVietnamIso } from '../src/features/issues/issueFormat.js'
+import { documentId, lineErrors, issueRole, leftAtIso, toVietnamIso } from '../src/features/issues/issueFormat.js'
 
 const create = {
   kind: 'createDocument',
@@ -52,6 +52,14 @@ test('Duyệt chưa trừ tồn, bàn giao đủ có ký nhận trừ tồn mộ
     assert.equal(after.reserved, before.reserved - qty)
     assert.equal(reportRows(done, { sku })[0].closing, after.onHand)
   }
+})
+
+test('Rời kho cùng phút với lúc duyệt không bị tính là sớm hơn', () => {
+  const approvedAt = '2026-12-22T17:00:30.123456Z' // 00:00:30 ngày 23 giờ Việt Nam
+  assert.equal(leftAtIso('2026-12-23T00:00', approvedAt), approvedAt)
+  assert.equal(leftAtIso('2026-12-23T00:01', approvedAt), '2026-12-23T00:01:00+07:00')
+  assert.equal(leftAtIso('2026-12-22T23:59', approvedAt), '2026-12-22T23:59:00+07:00', 'sớm thật thì để máy chủ báo lỗi')
+  assert.equal(leftAtIso('2026-12-23T00:00', undefined), '2026-12-23T00:00:00+07:00')
 })
 
 test('Chuẩn hóa mã long, vai trò và giờ Việt Nam', () => {

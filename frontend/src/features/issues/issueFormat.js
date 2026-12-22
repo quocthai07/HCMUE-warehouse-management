@@ -18,6 +18,13 @@ export function formatTime(iso) {
 export const vietnamNowInput = () => new Date().toLocaleString('sv-SE', { timeZone: TIME_ZONE }).replace(' ', 'T')
 export const toVietnamIso = value => (value.length === 16 ? value + ':00' : value) + '+07:00'
 
+/** Ô nhập chỉ có phút: rời kho cùng phút với lúc duyệt thì gửi đúng giờ duyệt, để không sớm hơn vài giây. */
+export function leftAtIso(value, approvedAt) {
+  const iso = toVietnamIso(value)
+  const early = new Date(approvedAt) - new Date(iso)
+  return early > 0 && early < 60000 ? approvedAt : iso
+}
+
 export function documentId(value, prefix) {
   const id = String(value).trim().toUpperCase().replace(new RegExp('^' + prefix + '-'), '').replace(/^0+/, '')
   if (!/^\d{1,19}$/.test(id) || BigInt(id) > 9223372036854775807n) {
