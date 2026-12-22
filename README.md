@@ -96,12 +96,20 @@ dotnet run -c Release --no-build --launch-profile http
 
 ### Kiểm tra giao dịch và bàn giao
 
-Chạy từ gốc dự án trên Linux với Python 3.11+, PostgreSQL server/client trong `PATH`, bằng tài khoản thường có quyền chạy `initdb`. Bộ kiểm thử tự tạo cụm PostgreSQL tạm, mật khẩu và khóa ký riêng.
+Chạy từ gốc dự án trên Linux hoặc Windows với Python 3.11+ và PostgreSQL server/client, bằng tài khoản thường có quyền chạy `initdb`. Linux cần PostgreSQL trong `PATH`, Windows tự tìm trong `C:\Program Files\PostgreSQL`. Bộ kiểm thử tự tạo cụm PostgreSQL tạm, mật khẩu và khóa ký riêng, không đụng tới CSDL đang dùng.
 
 ```bash
 (cd backend && dotnet tool restore)
 dotnet build tests/Reservations -c Release
 python3 tests/verify-demo.py
+```
+
+Trên Windows dùng PowerShell:
+
+```powershell
+dotnet tool restore --tool-manifest backend/.config/dotnet-tools.json
+dotnet build tests/Reservations -c Release
+python tests/verify-demo.py
 ```
 
 Khi ghép FR04, service của BM02 mở giao dịch `ReadCommitted`, khóa và đọc lại phiếu `PENDING`, kiểm tra người duyệt, rồi truyền đủ các dòng vào `StockService.ReserveAsync`. Lưu quyết định duyệt và commit trong cùng giao dịch. `LockItemsAsync` trả bản đọc mới dưới khóa SKU. Khi giữ chỗ hoặc bàn giao, dùng `ReserveAsync` hoặc `IssueReservedAsync` để cập nhật tồn trong giao dịch của phiếu.

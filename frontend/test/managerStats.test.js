@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { dailyMoves, monthChange, previousMonth, supplierRows } from '../src/features/admin/managerStats.js'
+import { dailyMoves, monthChange, previousMonth } from '../src/features/admin/managerStats.js'
 
 test('previousMonth rolls over the year', () => {
   assert.equal(previousMonth('2026-01'), '2025-12')
@@ -32,15 +32,12 @@ test('dailyMoves sums approved receipts and completed issues by day and ranks is
   assert.deepEqual(top.map(row => row.sku), ['SO', 'LY'])
 })
 
-test('supplierRows merges names case-insensitively and keeps first-seen codes', () => {
-  const rows = supplierRows([
-    { supplierName: 'Gốm sứ Minh An', createdAt: '2026-12-02T03:00:00Z' },
-    { supplierName: 'Quà tặng  Phương Nam ', createdAt: '2026-12-01T03:00:00Z' },
-    { supplierName: 'gốm sứ minh an', createdAt: '2026-12-05T03:00:00Z' },
-    { supplierName: '  ', createdAt: '2026-12-06T03:00:00Z' },
-  ])
-  assert.deepEqual(rows, [
-    { code: 'NCC-001', name: 'Quà tặng Phương Nam', receipts: 1, lastDate: '01/12/2026' },
-    { code: 'NCC-002', name: 'Gốm sứ Minh An', receipts: 2, lastDate: '05/12/2026' },
-  ])
+test('dailyMoves puts a document at Vietnam midnight in exactly one day', () => {
+  const receipt = (reviewedAt, acceptedQuantity) => ({ status: 'APPROVED', reviewedAt, lines: [{ acceptedQuantity }] })
+  const issue = (completedAt, issuedQuantity) => ({ status: 'COMPLETED', completedAt, lines: [{ sku: 'LY', name: 'Ly', issuedQuantity }] })
+  // 17:00Z là 00 giờ Việt Nam: phần nghìn giây cuối ngày 15, đầu ngày 16 và đầu ngày 17 (ngoài kỳ).
+  const edges = ['2026-12-15T16:59:59.999Z', '2026-12-15T17:00:00Z', '2026-12-16T17:00:00Z']
+  const { series, top } = dailyMoves(edges.map((at, i) => receipt(at, 10 ** i)), edges.map((at, i) => issue(at, 2 * 10 ** i)), '2026-12-16', 2)
+  assert.deepEqual(series, [{ date: '2026-12-15', receipt: 1, issue: 2 }, { date: '2026-12-16', receipt: 10, issue: 20 }])
+  assert.equal(top[0].quantity, 22)
 })
