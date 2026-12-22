@@ -1,11 +1,17 @@
-"""Verify Sơn's demo on a temporary local PostgreSQL cluster. Run after a Release build."""
+"""Verify the backend on a temporary local PostgreSQL cluster. Run after a Release build.
+
+Every check has its own database, so they run side by side. Name some to run only those: verify-demo.py chain release"""
 import base64
+import hashlib
+import hmac
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -14,12 +20,23 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Barrier
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
+from uuid import uuid4
 
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
 APP = ["dotnet", "bin/Release/net10.0/WarehouseManagement.dll"]
 # Windows would otherwise decode psql's UTF-8 with the ANSI code page.
 CAPTURE = {"capture_output": True, "encoding": "utf-8", "errors": "replace"}
+# The plan's ledger check: no rows means every SKU's movements add up to its shelf and its held stock.
+LEDGER = """WITH ledger AS (SELECT sku, SUM(quantity_delta) AS physical, SUM(reserved_delta) AS held FROM stock_movements GROUP BY sku)
+    SELECT i.sku, i.on_hand, i.reserved, l.physical, l.held FROM items i LEFT JOIN ledger l USING (sku)
+    WHERE i.on_hand <> COALESCE(l.physical, 0) OR i.reserved <> COALESCE(l.held, 0)
+    UNION ALL SELECT m.sku, NULL, NULL, NULL, NULL FROM stock_movements m JOIN audit_events e ON e.id = m.audit_event_id
+    WHERE (m.source_type, m.source_id::text, m.posted_at, m.actor_id) IS DISTINCT FROM (e.entity_type, e.entity_key, e.occurred_at, e.actor_id)"""
+MOVEMENTS = "SELECT source_type, source_id, sku, kind, quantity_delta, reserved_delta FROM stock_movements ORDER BY posted_at, sku"
+CREATES = re.compile(r"/requests|/requests/\d+/issues|/receipts")
+DECIDES = re.compile(r"(/(?:requests|issues|receipts)/\d+)/(?:approve|reject|request-info|resubmit|complete|reconcile)")
 
 
 def run(env, *args):
@@ -39,8 +56,8 @@ def rejected(env, statement, sqlstate):
     assert result.returncode and sqlstate in result.stderr, result.stderr
 
 
-def database(env, name):
-    run(env, "createdb", name)
+def database(env, name, template="template1"):
+    run(env, "createdb", "-T", template, name)
     return {**env, "PGDATABASE": name, "ConnectionStrings__DefaultConnection":
             f"Host={env['PGHOST']};Port={env['PGPORT']};Username={env['PGUSER']};Database={name}"}
 
@@ -65,34 +82,51 @@ def find_postgres():
         raise SystemExit("initdb not found: install the PostgreSQL server or add its bin folder to PATH")
 
 
-def send(url, path, method="GET", token=None, body=None):
-    headers = {"Content-Type": "application/json"}
+def exchange(url, path, method="GET", token=None, body=None, headers=None):
+    headers = {"Content-Type": "application/json", **(headers or {})}
     if token:
         headers["Authorization"] = "Bearer " + token
     data = json.dumps(body).encode() if body is not None else None
     try:
-        response = urlopen(Request(url + "/api" + path, data=data, headers=headers, method=method), timeout=10)
+        response = urlopen(Request(url + "/api" + path, data=data, headers=headers, method=method), timeout=30)
     except HTTPError as error:
         response = error
     with response:
         payload = response.read()
-        return response.status, json.loads(payload) if payload and response.status < 500 else None
+        return response.status, json.loads(payload) if payload and response.status < 500 else None, response.headers
 
 
-def call(url, path, method="GET", token=None, body=None, status=200):
-    actual, payload = send(url, path, method, token, body)
-    assert actual == status, f"{method} {path}: expected {status}, got {actual}"
+def as_client(url, path, method, token, body):
+    """What a well-behaved client adds by itself: a new creation key, or the version of the document it is looking at."""
+    if method == "POST" and CREATES.fullmatch(path) and isinstance(body, dict):
+        return {"clientRequestId": str(uuid4()), **body}, {}
+    if method == "POST" and (decision := DECIDES.fullmatch(path)):
+        etag = exchange(url, decision[1], token=token)[2]["ETag"]
+        return body, {"If-Match": etag} if etag else {}
+    return body, {}
+
+
+def send(url, path, method="GET", token=None, body=None, headers=None):
+    if headers is None:
+        body, headers = as_client(url, path, method, token, body)
+    return exchange(url, path, method, token, body, headers)[:2]
+
+
+def call(url, path, method="GET", token=None, body=None, status=200, headers=None):
+    actual, payload = send(url, path, method, token, body, headers)
+    assert actual == status, f"{method} {path}: expected {status}, got {actual} {payload}"
     return payload
 
 
 def race(url, *posts):
-    """Send POSTs of (path, token, body) at the same moment; replies come back in the same order."""
+    """Send POSTs of (path, token, body) at the same moment, each knowing the version from before the race; replies keep the order."""
     start = Barrier(len(posts))
 
     def post(args):
         path, token, body = args
+        body, headers = as_client(url, path, "POST", token, body)
         start.wait()
-        return send(url, path, "POST", token, body)
+        return send(url, path, "POST", token, body, headers)
 
     with ThreadPoolExecutor(len(posts)) as pool:
         return list(pool.map(post, posts))
@@ -210,7 +244,6 @@ def ready_issue(url, clerk, manager, request_id, quantities):
 
 
 def check_fixture(env, folder):
-    migrate(env)
     seed = run(env, *APP, "--seed", "issue-fixture")
     request_id = int(sql(env, "SELECT id FROM stock_requests WHERE status='APPROVED'"))
     assert f"requestId={request_id}" in seed
@@ -245,7 +278,7 @@ def check_fixture(env, folder):
             SELECT requester_id,created_by_id,created_at,department,receiver,purpose,needed_on,
                 'APPROVED',reviewed_by_id,reviewed_at FROM stock_requests RETURNING id"""))
         sql(env, f"""BEGIN;
-            INSERT INTO stock_request_lines SELECT {second}, sku, 1, on_hand FROM items;
+            INSERT INTO stock_request_lines(request_id,sku,item_name,unit,quantity,available_at_creation) SELECT {second},sku,name,unit,1,on_hand FROM items;
             UPDATE items SET reserved=1;
             COMMIT""")
         path, body = ready_issue(url, clerk, manager, second, [("LY-SU", 1), ("SO-TAY", 1)])
@@ -276,7 +309,7 @@ def check_fixture(env, folder):
             SELECT requester_id,created_by_id,created_at,department,receiver,purpose,needed_on,
                 'APPROVED',reviewed_by_id,reviewed_at FROM stock_requests WHERE id={request_id} RETURNING id"""))
         sql(env, f"""BEGIN;
-            INSERT INTO stock_request_lines SELECT {third}, sku, 1, on_hand FROM items WHERE sku='LY-SU';
+            INSERT INTO stock_request_lines(request_id,sku,item_name,unit,quantity,available_at_creation) SELECT {third},sku,name,unit,1,on_hand FROM items WHERE sku='LY-SU';
             UPDATE items SET reserved=1 WHERE sku='LY-SU';
             COMMIT""")
         prepared = {"preparedInFull": True, "lines": [{"sku": "LY-SU", "preparedQuantity": 1}]}
@@ -309,7 +342,6 @@ def check_fixture(env, folder):
 
 def check_issues(env, folder):
     """BM03 on its own fixture: T15-T19, T32, T33 with D01 off, T34 handover races."""
-    migrate(env)
     run(env, *APP, "--seed", "issue-fixture")
     first = int(sql(env, "SELECT id FROM stock_requests"))
     with server(env, folder) as url:
@@ -343,7 +375,7 @@ def check_issues(env, folder):
                 needed_on,status,reviewed_by_id,reviewed_at)
             SELECT requester_id,created_by_id,created_at,department,receiver,purpose,needed_on,
                 status,reviewed_by_id,reviewed_at FROM stock_requests WHERE id={first} RETURNING id"""))
-        sql(env, f"INSERT INTO stock_request_lines SELECT {foreign}, sku, 1, on_hand FROM items WHERE sku='LY-SU'")
+        sql(env, f"INSERT INTO stock_request_lines(request_id,sku,item_name,unit,quantity,available_at_creation) SELECT {foreign},sku,name,unit,1,on_hand FROM items WHERE sku='LY-SU'")
         assert call(url, f"/requests/{foreign}/issues", "POST", clerk, prepare([("LY-SU", 1)]), 409)["code"] == "INVALID_STATE"
         sql(env, f"DELETE FROM stock_request_lines WHERE request_id={foreign}; DELETE FROM stock_requests WHERE id={foreign}")
         assert issue_count() == 0
@@ -408,7 +440,7 @@ def check_issues(env, folder):
         contested = call(url, f"/requests/{request([('SO-TAY', 1)])}/issues", "POST", clerk, prepare([("SO-TAY", 1)]), 201)
         path = f"/issues/{contested['id']}"
         replies = race(url, (path + "/approve", manager, None), (path + "/reject", manager, {"reason": "Sai người nhận"}))
-        assert sorted(status for status, _ in replies) == [200, 409]
+        assert sorted(status for status, _ in replies) == [200, 412]
         winner = next(reply for status, reply in replies if status == 200)
         assert call(url, path, token=manager)["status"] == winner["status"] and len(history(contested["id"])) == 2
 
@@ -441,7 +473,6 @@ CHAIN = {1: (10, 0), 2: (10, 7), 3: (10, 7), 4: (3, 0), 5: (7, 0)}
 
 def check_chain(env, folder):
     """The plan's cross-module chain (T27) from a clean opening, steps 1-5, with today's date edges in Vietnam time."""
-    migrate(env)
     run(env, *APP, "--seed", "clean")
     vietnam = timezone(timedelta(hours=7))
     today = datetime.now(vietnam).date()
@@ -512,7 +543,646 @@ def check_chain(env, folder):
         assert 10 + sum(q for _, _, q in received) - sum(q for _, _, q in issued) == CHAIN[5][0]
         print(f"PASS  T27 steps 1-5: {a['code']} approved, {b['code']} rejected, {issue['code']} -7, {receipt['code']} +4, "
               "LY-SU 10 -> 7, SO-TAY 5 -> 5", flush=True)
+        for path, count in [("/requests", 2), ("/issues", 1), ("/receipts", 1)]:
+            every = call(url, path, token=manager)
+            assert len(every) == count, (path, every)
+            for page in (1, 2, 3):
+                assert call(url, f"{path}?page={page}&pageSize=1", token=manager) == {
+                    "items": every[page - 1:page], "page": page, "pageSize": 1, "total": count}, (path, page)
+            call(url, path + "?pageSize=101", token=manager, status=400)
+        assert call(url, "/requests?page=1", token=clerk)["total"] == 1
+
+        assert sql(env, MOVEMENTS).splitlines() == [
+            "OPENING|1|LY-SU|OPENING|10|0", "OPENING|1|SO-TAY|OPENING|5|0", f"STOCK_REQUEST|{a['id']}|LY-SU|RESERVE|0|7",
+            f"STOCK_ISSUE|{issue['id']}|LY-SU|ISSUE|-7|-7", f"STOCK_RECEIPT|{receipt['id']}|LY-SU|RECEIPT|4|0"]
         print("TODO  T27 steps 6-7: BM05 (-1) and BM06 have no API yet, expected end LY-SU 6, SO-TAY 5", flush=True)
+
+
+def check_ledger(env, opening):
+    """Follow on-hand stock through the audit trail: every handover and receipt starts where the last one ended."""
+    rows = sql(env, """
+        SELECT s.sku, e.before_data->>s.sku, e.after_data->>s.sku FROM audit_events e, jsonb_object_keys(e.before_data) AS s(sku)
+        WHERE (e.entity_type, e.action) IN (('STOCK_ISSUE', 'COMPLETE'), ('STOCK_RECEIPT', 'APPROVE')) ORDER BY e.id""")
+    balance = dict(opening)
+    for sku, before, after in (row.split("|") for row in rows.splitlines()):
+        assert balance[sku] == int(before), f"{sku}: audit jumps from {balance[sku]} to {before}"
+        balance[sku] = int(after)
+    # Same rows as the plan's read-only diagnosis: shelf against the trail, held stock against approved BM02.
+    shelf = sql(env, """
+        SELECT i.sku, i.on_hand, i.reserved = COALESCE((SELECT sum(l.quantity) FROM stock_request_lines l
+            JOIN stock_requests r ON r.id = l.request_id WHERE r.status = 'APPROVED' AND l.sku = i.sku), 0)
+            AND i.reserved BETWEEN 0 AND i.on_hand AND i.damaged >= 0 FROM items i ORDER BY i.sku""")
+    assert shelf.splitlines() == [f"{sku}|{on_hand}|t" for sku, on_hand in sorted(balance.items())]
+    assert sql(env, """SELECT entity_type, entity_key FROM audit_events WHERE action IN ('COMPLETE', 'APPROVE', 'REJECT')
+        AND entity_type <> 'ITEM' GROUP BY 1, 2, action HAVING count(*) > 1""") == "", "a decision was recorded twice"
+    return balance
+
+
+def check_release(env, folder):
+    """W6: many clients on the same SKUs, doubled sends, then the same work resumed on a restored copy (T21, T30, T34)."""
+    run(env, *APP, "--seed", "clean")
+    opening = {"LY-SU": 10, "SO-TAY": 5}
+    today = datetime.now(timezone(timedelta(hours=7))).date().isoformat()
+
+    def request(url, token, sku, quantity):
+        body = {"department": "Phòng CTSV", "receiver": "Anh Minh", "purpose": "Quà", "neededOn": today,
+                "lines": [{"sku": sku, "quantity": quantity}]}
+        return call(url, "/requests", "POST", token, body, 201)["id"]
+
+    def receipt_body(supplier, *lines):
+        return {"supplierId": supplier, "deliveredBy": "Anh Tú", "deliveredOn": today, "deliveryNote": "GN-01",
+                "discrepancyReason": "Có hàng lỗi", "isolationArea": "Kệ A",
+                "lines": [{"sku": sku, "documentQuantity": good + bad, "receivedQuantity": good + bad,
+                           "acceptedQuantity": good, "damagedQuantity": bad} for sku, good, bad in lines]}
+
+    def documents(url, token):
+        return {path: call(url, path, token=token) for path in ("/requests", "/issues", "/receipts", "/suppliers", "/inventory")}
+
+    history = lambda env, receipt_id: sql(env, "SELECT action, old_status, new_status, reason FROM audit_events "
+                                          f"WHERE entity_type='STOCK_RECEIPT' AND entity_key='{receipt_id}' ORDER BY id").splitlines()
+
+    with server(env, folder) as url:
+        requester = login(url, env, "demo_yeucau", "REQUESTER")
+        clerk = login(url, env, "demo_thukho", "CLERK")
+        manager = login(url, env, "demo_quanly", "MANAGER")
+        supplier = call(url, "/suppliers", "POST", clerk, {"name": "Gốm sứ Minh An", "contactName": "Chị Lan"}, 201)["id"]
+        receipt = lambda *lines: call(url, "/receipts", "POST", clerk, receipt_body(supplier, *lines), 201)["id"]
+
+        # Eight approvals of 2 mugs at once against 10 mugs: exactly five fit.
+        wanted = [request(url, requester, "LY-SU", 2) for _ in range(8)]
+        replies = race(url, *[(f"/requests/{r}/approve", manager, None) for r in wanted])
+        assert sorted(status for status, _ in replies) == [200] * 5 + [409] * 3
+        assert {reply["code"] for status, reply in replies if status == 409} == {"INSUFFICIENT_STOCK"}
+        check_stock(url, clerk, (10, 10, 0, False), (5, 0, 5, False))
+        print("PASS  W6 eight approvals at once over 10 mugs: five hold 2 each, three are refused", flush=True)
+
+        # Five handovers and three receipts, every one sent twice, all at the same moment.
+        handovers = [ready_issue(url, clerk, manager, r, [("LY-SU", 2)])
+                     for r, (status, _) in zip(wanted, replies) if status == 200]
+        incoming = [receipt(("LY-SU", 4, 1)), receipt(("SO-TAY", 2, 0), ("LY-SU", 3, 0)), receipt(("LY-SU", 0, 2))]
+        posts = [(path + "/complete", clerk, body) for path, body in handovers]
+        posts += [(f"/receipts/{r}/approve", manager, None) for r in incoming]
+        replies = race(url, *posts, *posts)
+        for (path, _, _), first, second in zip(posts, replies, replies[len(posts):]):
+            if path.startswith("/issues"):
+                assert first == second and first[0] == 200 and first[1]["status"] == "COMPLETED", path
+            else:
+                assert sorted([first[0], second[0]]) == [200, 412], path
+        assert check_ledger(env, opening) == {"LY-SU": 10 - 5 * 2 + 4 + 3, "SO-TAY": 5 + 2}
+        assert sql(env, "SELECT damaged FROM items ORDER BY sku").split() == ["3", "0"]
+        print("PASS  W6 five handovers and three receipts, each sent twice at once: every one counts once, no stale balance", flush=True)
+
+        # Two decisions on one receipt, then two resubmissions of one returned receipt.
+        contested = f"/receipts/{receipt(('SO-TAY', 1, 0))}"
+        replies = race(url, (contested + "/approve", manager, None), (contested + "/reject", manager, {"reason": "Sai chứng từ"}))
+        assert sorted(status for status, _ in replies) == [200, 412]
+        books = 7 + (replies[0][0] == 200)
+        returned = receipt(("SO-TAY", 9, 0))
+        call(url, f"/receipts/{returned}/request-info", "POST", manager, {"reason": "Đếm lại"})
+        fixed = receipt_body(supplier, ("LY-SU", 1, 0))
+        replies = race(url, *[(f"/receipts/{returned}/resubmit", clerk, fixed)] * 2)
+        assert sorted(status for status, _ in replies) == [200, 412]
+        assert history(env, returned) == ["CREATE||PENDING|", "REQUEST_INFO|PENDING|NEEDS_INFO|Đếm lại", "RESUBMIT|NEEDS_INFO|PENDING|"]
+        # The version the manager sent back is still readable after the clerk replaced its lines.
+        assert sql(env, """SELECT before_data->'lines'->0->>'sku', before_data->'lines'->0->>'acceptedQuantity',
+            after_data->'lines'->0->>'sku', after_data->'lines'->0->>'acceptedQuantity', jsonb_array_length(after_data->'lines')
+            FROM audit_events WHERE entity_type='STOCK_RECEIPT' AND action='RESUBMIT'""") == "SO-TAY|9|LY-SU|1|1"
+        assert check_ledger(env, opening) == {"LY-SU": 7, "SO-TAY": books}
+        print("PASS  W6 one decision and one resubmission win each race, the returned version stays in the history", flush=True)
+
+        # Back up with work in progress: a BM03 ready to leave, a BM02 with no BM03 and a BM04 waiting.
+        ready_request, open_request = request(url, requester, "SO-TAY", 2), request(url, requester, "LY-SU", 1)
+        for r in (ready_request, open_request):
+            call(url, f"/requests/{r}/approve", "POST", manager)
+        ready_path, ready_body = ready_issue(url, clerk, manager, ready_request, [("SO-TAY", 2)])
+        before = documents(url, manager)
+        trail = sql(env, "SELECT * FROM audit_events ORDER BY id")
+        backup = str(folder / "release.dump")
+        run(env, "pg_dump", "-Fc", "--no-owner", "-f", backup)
+
+    restored = {**database(env, "release_restored"), "Jwt__SigningKeyBase64": base64.b64encode(secrets.token_bytes(32)).decode()}
+    run(restored, "pg_restore", "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges",
+        "-d", "release_restored", backup)
+    with server(restored, folder) as url:
+        for old in (requester, clerk, manager):
+            call(url, "/auth/me", token=old, status=401)
+        clerk = login(url, restored, "demo_thukho", "CLERK")
+        manager = login(url, restored, "demo_quanly", "MANAGER")
+        assert documents(url, manager) == before
+        assert sql(restored, "SELECT * FROM audit_events ORDER BY id") == trail
+        # Clients resend what they had already finished before the backup.
+        path, body = handovers[0]
+        assert call(url, path + "/complete", "POST", clerk, body)["status"] == "COMPLETED"
+        assert call(url, f"/receipts/{incoming[0]}/approve", "POST", manager, status=409)["code"] == "INVALID_STATE"
+        assert documents(url, manager) == before
+        # The unfinished work carries on, new documents take fresh codes.
+        replies = race(url, *[(ready_path + "/complete", clerk, ready_body)] * 2)
+        assert [status for status, _ in replies] == [200, 200]
+        call(url, f"/receipts/{returned}/approve", "POST", manager)
+        path, body = ready_issue(url, clerk, manager, open_request, [("LY-SU", 1)])
+        call(url, path + "/complete", "POST", clerk, body)
+        assert path not in {f"/issues/{issue['id']}" for issue in before["/issues"]}
+        assert check_ledger(restored, opening) == {"LY-SU": 7 + 1 - 1, "SO-TAY": books - 2}
+    assert check_ledger(env, opening) == {"LY-SU": 7, "SO-TAY": books}, "the original database changed"
+    print("PASS  W6/T30 restored copy matches document by document, refuses old tokens, repeats nothing and finishes the open work", flush=True)
+    print("TODO  W6 waits for: T25 stale count (BM05), CSV/XLSX against BM06", flush=True)
+
+
+def check_versions(env, folder):
+    """Shared rules of BM02-BM04: T42 creation key, T45 If-Match, T41 names kept on BM02, its decision history and stock_version."""
+    run(env, *APP, "--seed", "clean")
+    today = datetime.now(timezone(timedelta(hours=7))).date().isoformat()
+    count = lambda table: int(sql(env, f"SELECT count(*) FROM {table}"))
+    stock_versions = lambda: dict(row.split("|") for row in sql(env, "SELECT sku, stock_version FROM items").splitlines())
+    history = lambda key: sql(env, "SELECT action,old_status,new_status,actor_id,reason FROM audit_events "
+                              f"WHERE entity_type='STOCK_REQUEST' AND entity_key='{key}' ORDER BY id").splitlines()
+    with server(env, folder) as url:
+        requester = login(url, env, "demo_yeucau", "REQUESTER")
+        clerk = login(url, env, "demo_thukho", "CLERK")
+        manager = login(url, env, "demo_quanly", "MANAGER")
+        requester_id, clerk_id, manager_id = (call(url, "/auth/me", token=t)["id"] for t in (requester, clerk, manager))
+        supplier = call(url, "/suppliers", "POST", clerk, {"name": "Gốm sứ Minh An", "contactName": "Chị Lan"}, 201)["id"]
+        request = {"department": "Phòng CTSV", "receiver": "Anh Minh", "purpose": "Quà", "neededOn": today,
+                   "lines": [{"sku": "LY-SU", "quantity": 2}]}
+        receipt = {"supplierId": supplier, "deliveredBy": "Anh Tú", "deliveredOn": today, "deliveryNote": "GN-01",
+                   "lines": [{"sku": "LY-SU", "documentQuantity": 1, "receivedQuantity": 1, "acceptedQuantity": 1, "damagedQuantity": 0}]}
+
+        # T42: three identical sends at once make one document; the key keeps answering after the document has moved on.
+        for path, table, token, body in [("/requests", "stock_requests", requester, request), ("/receipts", "stock_receipts", clerk, receipt)]:
+            for bad in [None, "", "khong-phai-uuid", "00000000-0000-0000-0000-000000000000"]:
+                call(url, path, "POST", token, {**body, "clientRequestId": bad}, 400)
+            keyed = {**body, "clientRequestId": str(uuid4())}
+            replies = race(url, *[(path, token, keyed)] * 3)
+            assert [status for status, _ in replies] == [201] * 3 and replies[0][1] == replies[1][1] == replies[2][1], path
+            document = replies[0][1]
+            assert count(table) == 1 and document["version"] == 1
+            call(url, f"{path}/{document['id']}/reject", "POST", manager, {"reason": "Sai mẫu"})
+            again = call(url, path, "POST", token, keyed, 201)
+            assert (again["id"], again["status"], again["version"]) == (document["id"], "REJECTED", 2)
+            changed = {**keyed, "lines": [{**body["lines"][0], "sku": "SO-TAY"}]}
+            assert call(url, path, "POST", token, changed, 409)["code"] == "REQUEST_KEY_REUSED"
+            assert count(table) == 1
+        assert history(1) == [f"CREATE||PENDING|{requester_id}|", f"REJECT|PENDING|REJECTED|{manager_id}|Sai mẫu"]
+
+        first, second = (call(url, "/requests", "POST", requester, request, 201)["id"] for _ in range(2))
+
+        # T45: no version, an old version, then the right version while the shelf has changed underneath.
+        path = f"/requests/{first}"
+        status, seen, headers = exchange(url, path, token=manager)
+        assert (status, headers["ETag"], seen["version"]) == (200, '"1"', 1)
+        assert call(url, path + "/approve", "POST", manager, status=428, headers={})["code"] == "PRECONDITION_REQUIRED"
+        for stale in ['"0"', '"2"', "1", "*", 'W/"1"']:
+            assert call(url, path + "/approve", "POST", manager, status=412, headers={"If-Match": stale})["code"] == "VERSION_CONFLICT"
+        call(url, path + "/approve", "POST", clerk, status=403, headers={})
+        sql(env, "UPDATE items SET on_hand=1 WHERE sku='LY-SU'")
+        assert call(url, path + "/approve", "POST", manager, status=409, headers={"If-Match": '"1"'})["code"] == "INSUFFICIENT_STOCK"
+        sql(env, "UPDATE items SET on_hand=10 WHERE sku='LY-SU'")
+        assert call(url, path, token=manager) == seen
+        before = stock_versions()
+        status, approved, headers = exchange(url, path + "/approve", "POST", manager, headers={"If-Match": '"1"'})
+        assert (status, headers["ETag"], approved["version"], approved["status"]) == (200, '"2"', 2, "APPROVED")
+        assert call(url, path + "/approve", "POST", manager, status=412, headers={"If-Match": '"1"'})["code"] == "VERSION_CONFLICT"
+        assert call(url, path + "/approve", "POST", manager, status=409, headers={"If-Match": '"2"'})["code"] == "INVALID_STATE"
+        assert int(stock_versions()["LY-SU"]) == int(before["LY-SU"]) + 1 and stock_versions()["SO-TAY"] == before["SO-TAY"]
+
+        # BM03 follows the same rules; one key cannot serve two requests, a new key cannot make a second BM03.
+        call(url, f"/requests/{second}/approve", "POST", manager)
+        prepared = {"preparedInFull": True, "lines": [{"sku": "LY-SU", "preparedQuantity": 2}], "clientRequestId": str(uuid4())}
+        replies = race(url, *[(path + "/issues", clerk, prepared)] * 3)
+        assert [status for status, _ in replies] == [201] * 3 and replies[0][1] == replies[1][1] == replies[2][1]
+        assert call(url, f"/requests/{second}/issues", "POST", clerk, prepared, 409)["code"] == "REQUEST_KEY_REUSED"
+        assert call(url, path + "/issues", "POST", clerk, {**prepared, "clientRequestId": str(uuid4())}, 409)["code"] == "ISSUE_ALREADY_EXISTS"
+        call(url, path + "/issues", "POST", clerk, {**prepared, "clientRequestId": None}, 400)
+        assert count("stock_issues") == 1
+        issue = f"/issues/{replies[0][1]['id']}"
+        incoming = f"/receipts/{call(url, '/receipts', 'POST', clerk, receipt, 201)['id']}"
+        reason = {"reason": "Thiếu ảnh"}
+        note = {"contactName": "Chị Lan", "occurredAt": datetime.now(timezone.utc).isoformat(), "outcome": "Đủ", "actionTaken": "Không"}
+        handover = {"deliveredInFull": True, "signedReceipt": True, "conditionNote": "Tốt", "lines": [{"sku": "LY-SU", "issuedQuantity": 2}]}
+        version = 1
+        for document, command, token, body in [
+                (issue, "request-info", manager, reason), (issue, "resubmit", clerk, prepared), (issue, "approve", manager, None),
+                (issue, "complete", clerk, handover), (incoming, "reconcile", clerk, note), (incoming, "request-info", manager, reason),
+                (incoming, "resubmit", clerk, receipt), (incoming, "approve", manager, None)]:
+            version = 1 if (document, command) == (incoming, "reconcile") else version
+            if command == "complete":
+                body["leftAt"] = datetime.now(timezone.utc).isoformat()
+            target = f"{document}/{command}"
+            assert call(url, target, "POST", token, body, 428, headers={})["code"] == "PRECONDITION_REQUIRED", target
+            assert call(url, target, "POST", token, body, 412, headers={"If-Match": f'"{version + 1}"'})["code"] == "VERSION_CONFLICT", target
+            status, reply, headers = exchange(url, target, "POST", token, body, {"If-Match": f'"{version}"'})
+            version += 1
+            assert (status, reply["version"], headers["ETag"]) == (200, version, f'"{version}"'), target
+        for document in (issue, incoming):
+            assert call(url, document + "/reject", "POST", manager, reason, 428, headers={})["code"] == "PRECONDITION_REQUIRED"
+        # A handover repeated with the version from before it was recorded is answered, not refused.
+        assert call(url, issue + "/complete", "POST", clerk, handover, headers={"If-Match": '"4"'})["status"] == "COMPLETED"
+        assert call(url, path, token=manager)["version"] == 3
+        assert history(first) == [f"CREATE||PENDING|{requester_id}|", f"APPROVE|PENDING|APPROVED|{manager_id}|",
+                                  f"COMPLETE|APPROVED|COMPLETED|{clerk_id}|"]
+        # Two approvals, one handover and one receipt moved the mugs; a rename does not count.
+        assert int(stock_versions()["LY-SU"]) == int(before["LY-SU"]) + 4
+        old = call(url, path, token=requester)["lines"]
+        item = call(url, "/inventory?query=LY-SU", token=clerk)[0]
+        call(url, "/items/LY-SU", "PUT", clerk, {"name": "Ly sứ mới", "categoryId": item["categoryId"], "unit": "Hộp",
+                                               "minimumStock": 3, "reason": "Đổi tên"})
+        assert old == call(url, path, token=requester)["lines"] and (old[0]["name"], old[0]["unit"]) == ("Ly sứ HCMUE", "Cái")
+        assert int(stock_versions()["LY-SU"]) == int(before["LY-SU"]) + 4
+    rejected(env, f"UPDATE stock_requests SET client_request_id=(SELECT client_request_id FROM stock_requests WHERE id=1) WHERE id={first}", "23505")
+    rejected(env, "UPDATE stock_requests SET status='NEEDS_INFO', rejection_reason=' ' WHERE id=1", "23514")
+    rejected(env, "UPDATE stock_requests SET status='CANCELLED' WHERE id=1", "23514")
+    sql(env, "UPDATE stock_requests SET status='NEEDS_INFO', rejection_reason='Bổ sung' WHERE id=1")
+    print("PASS  T42 one key makes one BM02, BM03 or BM04 even when sent three times at once, reuse with other content is refused", flush=True)
+    print("PASS  T45 every decision needs the current version, stock is checked again under lock, BM02 keeps its history and item names", flush=True)
+
+
+def check_upgrade(env, folder):
+    """T30: a database from before these migrations keeps every document and carries on from where it stood."""
+    run(env, *APP, "--seed", "issue-fixture")
+    migrate(env, "AddAuditEventsAndLineSnapshots")
+    sql(env, """BEGIN;
+        DELETE FROM audit_events;
+        INSERT INTO stock_requests(requester_id,created_by_id,created_at,department,receiver,purpose,needed_on)
+            SELECT requester_id,created_by_id,created_at,department,receiver,'Phiếu cũ',needed_on FROM stock_requests;
+        INSERT INTO stock_request_lines SELECT 2, sku, 1, 3 FROM items;
+        INSERT INTO stock_issues(request_id,created_by_id,created_at,status,approved_by_id,approved_at)
+            SELECT 1, 2, created_at, 'READY', 3, created_at FROM stock_requests WHERE id=1;
+        INSERT INTO stock_issue_lines SELECT 1, sku, 7, 0, name, unit FROM items WHERE sku='LY-SU';
+        INSERT INTO stock_receipts(supplier_name,delivery_note,created_by_id,created_at) VALUES ('NCC cũ', 'GN-00', 2, now());
+        INSERT INTO stock_receipt_lines(receipt_id,sku,document_quantity,received_quantity,accepted_quantity,damaged_quantity,item_name,unit)
+            SELECT 1, sku, 2, 2, 2, 0, name, unit FROM items WHERE sku='SO-TAY';
+        COMMIT""")
+    tables = ["users", "warehouse_clerks", "warehouse_managers", "categories", "items", "stock_requests", "stock_request_lines",
+              "stock_issues", "stock_issue_lines", "stock_receipts", "stock_receipt_lines"]
+    columns = {t: sql(env, f"SELECT string_agg(quote_ident(attname), ',' ORDER BY attnum) FROM pg_attribute "
+                           f"WHERE attrelid='{t}'::regclass AND attnum > 0 AND NOT attisdropped") for t in tables}
+    rows = lambda: {t: sql(env, f"SELECT {columns[t]} FROM {t} ORDER BY 1, 2") for t in tables}
+    before = rows()
+    sql(env, "UPDATE items SET reserved=1 WHERE sku='SO-TAY'")
+    try:
+        migrate(env)
+    except RuntimeError as error:
+        assert "SO-TAY" in str(error), error
+    else:
+        raise AssertionError("the books were opened on held stock that has no request")
+    sql(env, "UPDATE items SET reserved=0 WHERE sku='SO-TAY'")
+    migrate(env)
+    assert sql(env, MOVEMENTS).splitlines() == ["OPENING|1|LY-SU|OPENING|10|7", "OPENING|1|SO-TAY|OPENING|5|0"]
+    assert sql(env, LEDGER) == ""
+    assert rows() == before, "the upgrade changed an old document"
+    assert sql(env, "SELECT request_id,sku,item_name,unit FROM stock_request_lines ORDER BY 1,2").splitlines() == [
+        "1|LY-SU|Ly sứ HCMUE|Cái", "2|LY-SU|Ly sứ HCMUE|Cái", "2|SO-TAY|Sổ tay HCMUE|Quyển"]
+    assert sql(env, """SELECT version, client_request_id FROM stock_requests UNION ALL SELECT version, client_request_id FROM stock_issues
+        UNION ALL SELECT version, client_request_id FROM stock_receipts""").splitlines() == ["1|"] * 4
+    with server(env, folder) as url:
+        clerk = login(url, env, "demo_thukho", "CLERK")
+        manager = login(url, env, "demo_quanly", "MANAGER")
+        handover = {"deliveredInFull": True, "signedReceipt": True, "conditionNote": "Tốt", "lines": [{"sku": "LY-SU", "issuedQuantity": 7}],
+                    "leftAt": call(url, "/issues/1", token=clerk)["approvedAt"]}
+        assert call(url, "/issues/1/complete", "POST", clerk, handover)["status"] == "COMPLETED"
+        assert call(url, "/receipts/1/approve", "POST", manager)["status"] == "APPROVED"
+        assert call(url, "/requests/2/approve", "POST", manager)["status"] == "APPROVED"
+        check_stock(url, clerk, (3, 1, 2, True), (7, 1, 6, False))
+    print("PASS  T30 an older database upgrades without losing a document, its open BM02, BM03 and BM04 can be finished", flush=True)
+
+
+def check_history(env, folder):
+    """M5 and M6 tables refuse impossible rows, T48 audit trail for managers and notifications by current rights."""
+    run(env, *APP, "--seed", "clean")
+    key = uuid4()
+    stocktake = f"INSERT INTO stocktakes(created_at,created_by_id,area,counted_at,participants,client_request_id) VALUES (now(),2,'Kho qua',now(),'To 1','{key}')"
+    line = "INSERT INTO stocktake_lines(stocktake_id,sku,item_name,unit,book_quantity,stock_version,counted_quantity) VALUES "
+    sql(env, stocktake)
+    sql(env, line + "(1,'LY-SU','Ly','Cai',10,0,0), (1,'SO-TAY','So tay','Quyen',5,0,NULL)")
+    assert sql(env, "SELECT status, version, round_number FROM stocktakes") == "COUNTING|1|1"
+    assert sql(env, "SELECT sku, counted_quantity, difference FROM stocktake_lines ORDER BY sku").splitlines() == ["LY-SU|0|-10", "SO-TAY||"]
+    rejected(env, stocktake, "23505")
+    rejected(env, line + "(1,'LY-SU','Ly','Cai',10,0,0)", "23505")
+    rejected(env, line + "(1,'KHONG-CO','La','Cai',10,0,0)", "23503")
+    for change in ["book_quantity=-1", "counted_quantity=-1", "proposed_quantity=-1"]:
+        rejected(env, f"UPDATE stocktake_lines SET {change} WHERE sku='LY-SU'", "23514")
+    rejected(env, "UPDATE stocktake_lines SET difference=0", "428C9")
+    for change in ["status='OPEN'", "reviewed_by_id=2", "round_number=0", "status='NEEDS_INFO', rejection_reason=' '", "status='REJECTED'"]:
+        rejected(env, "UPDATE stocktakes SET " + change, "23514")
+    sql(env, "UPDATE stocktakes SET status='CLOSED'")
+
+    movement = """INSERT INTO stock_movements(audit_event_id,source_type,source_id,sku,kind,quantity_delta,reserved_delta,posted_at,actor_id)
+        SELECT id,'{}',{},'LY-SU',{},occurred_at,actor_id FROM audit_events WHERE action='OPENING'"""
+    for values in ["'RESERVE',1,1", "'RESERVE',0,-1", "'RELEASE',0,1", "'ISSUE',-2,-1", "'ISSUE',2,2", "'RECEIPT',0,0", "'RECEIPT',1,1",
+                   "'ADJUSTMENT',0,0", "'ADJUSTMENT',1,1", "'OPENING',1,2", "'OPENING',-1,0", "'TRANSFER',1,0"]:
+        rejected(env, movement.format("STOCK_RECEIPT", 99, values), "23514")
+    rejected(env, movement.format("OPENING", 1, "'OPENING',10,0"), "23505")
+    print("PASS  M5/M6 stocktake keeps 0 apart from not counted, movements refuse wrong signs and a second posting", flush=True)
+
+    with server(env, folder) as url:
+        requester = login(url, env, "demo_yeucau", "REQUESTER")
+        clerk = login(url, env, "demo_thukho", "CLERK")
+        manager = login(url, env, "demo_quanly", "MANAGER")
+        category = call(url, "/categories", token=clerk)[0]["id"]
+        call(url, "/items", "POST", clerk, {"sku": "MOI", "name": "Mới", "categoryId": category, "unit": "Cái", "minimumStock": 0, "reason": "Mẫu mới"}, 201)
+        sql(env, line + "(1,'MOI','Moi','Cai',0,0,0)")
+        assert call(url, "/items/MOI", "DELETE", manager)["isActive"] is False
+
+        other = {"username": "ban.khac", "fullName": "Bạn khác", "department": "Đoàn trường", "role": "REQUESTER", "initialPassword": secrets.token_urlsafe(12)}
+        call(url, "/users", "POST", manager, other, 201)
+        other_token = call(url, "/auth/login", "POST", body={"username": "ban.khac", "password": other["initialPassword"]})["accessToken"]
+        tomorrow = (datetime.now(timezone(timedelta(hours=7))) + timedelta(days=1)).date().isoformat()
+        ask = lambda token: call(url, "/requests", "POST", token, {"department": "CTSV", "receiver": "Anh Minh", "purpose": "Quà", "neededOn": tomorrow,
+                                                                   "lines": [{"sku": "LY-SU", "quantity": 1}]}, 201)["id"]
+        refused, granted, foreign = ask(requester), ask(requester), ask(other_token)
+        call(url, f"/requests/{refused}/reject", "POST", manager, {"reason": "Thiếu danh sách khách"})
+        call(url, f"/requests/{granted}/approve", "POST", manager)
+        call(url, f"/requests/{granted}/issues", "POST", clerk, {"preparedInFull": True, "lines": [{"sku": "LY-SU", "preparedQuantity": 1}]}, 201)
+
+        news = lambda token, query="": [(n["entityType"], n["entityId"], n["action"], n["status"]) for n in call(url, "/notifications" + query, token=token)["items"]]
+        BM02, BM03 = "STOCK_REQUEST", "STOCK_ISSUE"
+        mine = [(BM02, granted, "APPROVE", "APPROVED"), (BM02, refused, "REJECT", "REJECTED")]
+        assert news(requester) == mine and news(other_token) == []
+        assert news(clerk) == [(BM02, granted, "APPROVE", "APPROVED"), (BM02, granted, "CREATE", "PENDING")]
+        assert news(manager) == [(BM03, 1, "CREATE", "PENDING")] + [(BM02, i, "CREATE", "PENDING") for i in (foreign, granted, refused)]
+        first = call(url, "/notifications?pageSize=1", token=requester)
+        assert (first["page"], first["pageSize"], first["total"]) == (1, 1, 2)
+        assert set(first["items"][0]) == {"id", "entityType", "entityId", "action", "status", "reason", "occurredAt"}
+        assert news(requester, "?page=2&pageSize=1") == mine[1:]
+        assert news(requester, "?since=" + quote(first["items"][0]["occurredAt"])) == []
+        rejection = call(url, "/notifications?page=2&pageSize=1", token=requester)["items"][0]
+        assert rejection["reason"] == "Thiếu danh sách khách" and news(requester, "?since=" + quote(rejection["occurredAt"])) == mine[:1]
+
+        # T48: the same person as a clerk no longer sees the refused request, neither here nor through its link.
+        me = call(url, "/auth/me", token=requester)["id"]
+        call(url, f"/users/{me}", "PUT", manager, {"username": "demo_yeucau", "fullName": "Người yêu cầu", "department": "Kho", "role": "CLERK",
+                                                   "roleProfile": {"area": "Kho quà", "shift": "Ngày"}})
+        call(url, "/notifications", token=requester, status=401)
+        requester = login(url, env, "demo_yeucau", "CLERK")
+        assert news(requester) == [(BM03, 1, "CREATE", "PENDING"), (BM02, granted, "APPROVE", "APPROVED")]
+        call(url, f"/requests/{refused}", token=requester, status=404)
+
+        for token in (requester, clerk, other_token):
+            call(url, "/audit-events", token=token, status=403)
+        trail = lambda query: call(url, "/audit-events" + query, token=manager)
+        events = trail(f"?entityType=STOCK_REQUEST&entityKey={refused}")["items"]
+        assert [(e["action"], e["oldStatus"], e["newStatus"], e["reason"], e["actorName"]) for e in events] == [
+            ("REJECT", "PENDING", "REJECTED", "Thiếu danh sách khách", "Quản lý"), ("CREATE", None, "PENDING", None, "Người yêu cầu")]
+        assert set(events[0]) == {"id", "entityType", "entityKey", "action", "actorId", "actorName", "occurredAt", "oldStatus", "newStatus", "reason", "before", "after"}
+        role = trail(f"?entityType=USER&entityKey={me}")["items"][0]
+        assert (role["before"]["role"], role["after"]["role"]) == ("REQUESTER", "CLERK")
+        assert [e["entityKey"] for e in trail("?action=OPENING")["items"]] == ["1"]
+        everything = trail("?pageSize=100")
+        assert everything["total"] == len(everything["items"]) == int(sql(env, "SELECT count(*) FROM audit_events"))
+        assert "fingerprint" not in json.dumps(everything) and "assword" not in json.dumps(everything)
+        # Days start at midnight in Vietnam, 17:00 UTC the day before.
+        sql(env, f"UPDATE audit_events SET occurred_at='2026-01-01T16:59:59Z' WHERE id={events[1]['id']}; UPDATE audit_events SET occurred_at='2026-01-01T17:00:00Z' WHERE id={events[0]['id']}")
+        assert [e["action"] for e in trail("?from=2026-01-02&to=2026-01-02")["items"]] == ["REJECT"]
+        assert [e["action"] for e in trail("?to=2026-01-01")["items"]] == ["CREATE"]
+        assert trail("?from=" + tomorrow)["items"] == []
+        call(url, "/audit-events?from=2026-01-02&to=2026-01-01", token=manager, status=400)
+    print("PASS  T48 each role is told only about documents it may open now, the audit trail is for managers and hides nothing secret", flush=True)
+
+
+def check_deploy(env, folder):
+    """A production database: reviewed SQL script, one-time first manager, and an app role that cannot rewrite history."""
+    script = str(folder / "migration.sql")
+    run(env, "dotnet", "ef", "migrations", "script", "--idempotent", "--output", script, "--configuration", "Release", "--no-build")
+    for _ in range(2):
+        run(env, "psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-f", script)
+    assert sql(env, "SELECT count(*) FROM users") == "0"
+
+    password, app_password = secrets.token_urlsafe(12), secrets.token_urlsafe(24)
+    first = {**{k: v for k, v in env.items() if k != "Demo__Password"}, "Bootstrap__Username": "truong.kho", "Bootstrap__FullName": "Truong Kho",
+             "Bootstrap__Password": password}
+    bootstrap = lambda env: subprocess.run(APP + ["--bootstrap-manager"], cwd=BACKEND, env=env, timeout=60, **CAPTURE)
+    for missing in ["Bootstrap__Username", "Bootstrap__FullName", "Bootstrap__Password"]:
+        assert bootstrap({**first, missing: ""}).returncode != 0, missing
+    assert sql(env, "SELECT count(*) FROM users") == "0"
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(bootstrap, [first, {**first, "Bootstrap__Username": "nguoi.khac"}]))
+    assert sorted(r.returncode != 0 for r in results) == [False, True], [r.stderr for r in results]
+    assert all(password not in r.stdout + r.stderr for r in results)
+    name = sql(env, "SELECT username FROM users JOIN warehouse_managers USING (id)")
+    assert sql(env, "SELECT entity_type, action, actor_id = (SELECT id FROM users) FROM audit_events ORDER BY id").splitlines() == [
+        "USER|BOOTSTRAP|t", "OPENING|OPENING|t"]
+    assert bootstrap({**first, "Bootstrap__Username": "lan.hai"}).returncode != 0 and sql(env, "SELECT count(*) FROM users") == "1"
+
+    grants = ["psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-f", "../database/app-role.sql"]
+    for _ in range(2):
+        run({**env, "APP_DB_PASSWORD": app_password}, *grants)
+    app = {**env, "PGUSER": "warehouse_app"}
+    app["ConnectionStrings__DefaultConnection"] = env["ConnectionStrings__DefaultConnection"].replace(f"Username={env['PGUSER']}", "Username=warehouse_app")
+    for forbidden in ["UPDATE audit_events SET reason='x'", "DELETE FROM audit_events", "UPDATE stock_movements SET quantity_delta=1", "DELETE FROM stock_movements",
+                      "TRUNCATE items", "CREATE TABLE extra(id int)", 'SELECT * FROM "__EFMigrationsHistory"']:
+        rejected(app, forbidden, "42501")
+
+    # From an empty warehouse to a handover, every table written through that role.
+    with server(app, folder) as url:
+        sign_in = lambda user, secret: call(url, "/auth/login", "POST", body={"username": user, "password": secret})["accessToken"]
+        manager = sign_in(name, password)
+        people = {}
+        for user, role, profile in [("tu.clerk", "REQUESTER", None), ("minh.req", "REQUESTER", None)]:
+            people[user] = call(url, "/users", "POST", manager, {"username": user, "fullName": user, "department": "Kho", "role": role, "initialPassword": password}, 201)
+        call(url, f"/users/{people['tu.clerk']['id']}", "PUT", manager, {**people["tu.clerk"], "role": "CLERK", "roleProfile": {"area": "Kho", "shift": "Ngày"}})
+        clerk, requester = sign_in("tu.clerk", password), sign_in("minh.req", password)
+        category = call(url, "/categories", "POST", clerk, {"name": "Đồ uống"}, 201)["id"]
+        for sku in ["LY", "THUA"]:
+            call(url, "/items", "POST", clerk, {"sku": sku, "name": "Ly", "categoryId": category, "unit": "Cái", "minimumStock": 0, "reason": "Mở kho"}, 201)
+        call(url, "/items/THUA", "DELETE", manager, status=204)
+        supplier = call(url, "/suppliers", "POST", clerk, {"name": "Gốm sứ", "contactName": "Chị Lan"}, 201)["id"]
+        today = datetime.now(timezone(timedelta(hours=7))).date().isoformat()
+        delivery = {"supplierId": supplier, "deliveredBy": "Anh Tú", "deliveredOn": today, "deliveryNote": "GN-01",
+                    "lines": [{"sku": "LY", "documentQuantity": 5, "receivedQuantity": 5, "acceptedQuantity": 5, "damagedQuantity": 0}]}
+        receipt = f"/receipts/{call(url, '/receipts', 'POST', clerk, delivery, 201)['id']}"
+        call(url, receipt + "/request-info", "POST", manager, {"reason": "Thiếu ảnh"})
+        call(url, receipt + "/resubmit", "POST", clerk, delivery)
+        call(url, receipt + "/approve", "POST", manager)
+        request = call(url, "/requests", "POST", requester, {"department": "CTSV", "receiver": "Minh", "purpose": "Quà", "neededOn": today,
+                                                             "lines": [{"sku": "LY", "quantity": 2}]}, 201)["id"]
+        call(url, f"/requests/{request}/approve", "POST", manager)
+        path, handover = ready_issue(url, clerk, manager, request, [("LY", 2)])
+        call(url, path + "/complete", "POST", clerk, handover)
+        call(url, "/auth/change-password", "POST", clerk, {"currentPassword": password, "newPassword": app_password}, 204)
+        assert [(i["sku"], i["onHand"], i["reserved"]) for i in call(url, "/inventory", token=manager)] == [("LY", 3, 0)]
+    print("PASS  production start: idempotent script, one first manager from two attempts, history is read-only for the app role", flush=True)
+
+
+def verify(check, env, folder):
+    check(env, folder)
+    if check is not check_fixture:  # it writes held stock with SQL, behind the ledger's back
+        assert sql(env, LEDGER) == "", f"{check.__name__}: the ledger does not add up"
+
+
+def forge(env, claims, header=None, key=None):
+    """A JWT with whatever claims an attacker likes; signed with the real key unless told otherwise."""
+    encode = lambda part: base64.urlsafe_b64encode(json.dumps(part).encode()).rstrip(b"=")
+    body = encode(header or {"alg": "HS256", "typ": "JWT"}) + b"." + encode(claims)
+    signature = hmac.new(key or base64.b64decode(env["Jwt__SigningKeyBase64"]), body, hashlib.sha256).digest()
+    return (body + b"." + base64.urlsafe_b64encode(signature).rstrip(b"=")).decode()
+
+
+def check_accounts(env, folder):
+    """UC01: T02 and T03 accounts with one role profile each, T43 passwords and the last manager, T44 refused logins and tokens."""
+    run(env, *APP, "--seed", "clean")
+    password, changed = secrets.token_urlsafe(12), secrets.token_urlsafe(12)
+    users = lambda: int(sql(env, "SELECT count(*) FROM users"))
+    profiles = lambda user: sql(env, f"SELECT (SELECT count(*) FROM warehouse_clerks WHERE id={user}), (SELECT count(*) FROM warehouse_managers WHERE id={user})")
+    sign_in = lambda name, secret, status=200, **headers: exchange(url, "/auth/login", "POST", None, {"username": name, "password": secret}, headers)
+    with server({**env, "ASPNETCORE_FORWARDEDHEADERS_ENABLED": "true"}, folder) as url:
+        requester = login(url, env, "demo_yeucau", "REQUESTER")
+        clerk = login(url, env, "demo_thukho", "CLERK")
+        manager = login(url, env, "demo_quanly", "MANAGER")
+        manager_id = call(url, "/auth/me", token=manager)["id"]
+        requesters = call(url, "/requesters", token=clerk)
+        assert requesters == [{"id": call(url, "/auth/me", token=requester)["id"], "fullName": "Người yêu cầu", "department": "CLB HCMUE"}]
+        assert call(url, "/requesters?query=clb", token=clerk) == requesters and call(url, "/requesters?query=zzz", token=clerk) == []
+        for token in (requester, manager):
+            call(url, "/requesters", token=token, status=403)
+
+        # T02: only a manager writes accounts, bad input saves nothing.
+        lan = {"username": "lan.nt", "fullName": " Nguyễn Thị Lan ", "department": "Kho", "phone": "0901234567", "role": "CLERK",
+               "roleProfile": {"area": "Kho quà", "shift": "Ngày"}, "initialPassword": password}
+        for token in (requester, clerk):
+            for path, method, body in [("/users", "GET", None), ("/users/1", "GET", None), ("/users", "POST", lan), ("/users/1", "PUT", lan),
+                                       ("/users/1/status", "PATCH", {"isActive": False, "reason": "x"})]:
+                call(url, path, method, token, body, 403)
+        for bad in [{"username": " "}, {"username": "a b"}, {"username": "x" * 51}, {"fullName": None}, {"department": ""}, {"role": "BOSS"},
+                    {"role": "1"}, {"role": None}, {"phone": "0" * 21}, {"roleProfile": None}, {"roleProfile": {"area": "Kho quà"}},
+                    {"initialPassword": None}, {"initialPassword": "1234567"}, {"initialPassword": " " * 9},
+                    {"role": "MANAGER"}, {"role": "MANAGER", "roleProfile": {"approvalLevel": "Quản lý", "approvalLimit": -1}}]:
+            assert call(url, "/users", "POST", manager, {**lan, **bad}, 400)["code"] == "VALIDATION_ERROR", bad
+        assert users() == 3
+        created = call(url, "/users", "POST", manager, lan, 201)
+        path = f"/users/{created['id']}"
+        assert created == {"id": created["id"], "username": "lan.nt", "fullName": "Nguyễn Thị Lan", "role": "CLERK", "department": "Kho",
+                           "phone": "0901234567", "isActive": True,
+                           "roleProfile": {"area": "Kho quà", "shift": "Ngày", "approvalLevel": None, "approvalLimit": None}}
+        assert call(url, path, token=manager) == created
+        assert call(url, "/users", "POST", manager, lan, 409)["code"] == "USERNAME_ALREADY_EXISTS"
+        assert call(url, path, "PUT", manager, {**lan, "username": "demo_yeucau"}, 409)["code"] == "USERNAME_ALREADY_EXISTS"
+        call(url, "/users/999999", "PUT", manager, lan, 404)
+        call(url, "/users/999999", token=manager, status=404)
+        names = lambda query: [u["username"] for u in call(url, "/users" + query, token=manager)["items"]]
+        assert names("") == ["demo_quanly", "demo_thukho", "demo_yeucau", "lan.nt"]
+        assert names("?query=LAN") == names("?query=" + quote("thị")) == ["lan.nt"] and names("?role=CLERK") == ["demo_thukho", "lan.nt"]
+        assert names("?role=REQUESTER&isActive=true") == ["demo_yeucau"] and names("?isActive=false") == []
+        call(url, "/users?role=BOSS", token=manager, status=400)
+
+        # New lists come in pages. /inventory stays a plain array until the client asks for one.
+        pages = [call(url, f"/users?page={page}&pageSize=3", token=manager) for page in (1, 2, 3)]
+        assert [[u["username"] for u in p["items"]] for p in pages] == [["demo_quanly", "demo_thukho", "demo_yeucau"], ["lan.nt"], []]
+        assert [(p["page"], p["pageSize"], p["total"]) for p in pages] == [(1, 3, 4), (2, 3, 4), (3, 3, 4)]
+        assert call(url, "/users", token=manager)["pageSize"] == 20 and isinstance(call(url, "/inventory", token=clerk), list)
+        only = call(url, "/inventory?pageSize=1&page=2", token=requester)
+        assert ([i["sku"] for i in only["items"]], only["total"]) == (["SO-TAY"], 2)
+        assert call(url, "/inventory?page=1", token=clerk)["pageSize"] == 20
+        for bad in ["page=0", "pageSize=0", "pageSize=101", "page=2147483647&pageSize=100"]:
+            call(url, "/users?" + bad, token=manager, status=400)
+            call(url, "/inventory?" + bad, token=clerk, status=400)
+
+        # T03: Lan writes a BM04 as a clerk, becomes a manager and still may not approve it.
+        signed_in = lambda secret=password: sign_in("lan.nt", secret)[1]["accessToken"]
+        lan_token = signed_in()
+        supplier = call(url, "/suppliers", "POST", lan_token, {"name": "Gốm sứ Minh An", "contactName": "Chị Lan"}, 201)["id"]
+        receipt = call(url, "/receipts", "POST", lan_token, {
+            "supplierId": supplier, "deliveredBy": "Anh Tú", "deliveryNote": "GN-01",
+            "deliveredOn": datetime.now(timezone(timedelta(hours=7))).date().isoformat(),
+            "lines": [{"sku": "LY-SU", "documentQuantity": 1, "receivedQuantity": 1, "acceptedQuantity": 1, "damagedQuantity": 0}]}, 201)
+        renamed = call(url, path, "PUT", manager, {**lan, "fullName": "Trần Thị Lan", "roleProfile": {"area": "Kệ B", "shift": "Đêm"}})
+        assert (renamed["fullName"], renamed["roleProfile"]["area"]) == ("Trần Thị Lan", "Kệ B")
+        call(url, "/auth/me", token=lan_token)
+        lead = {**lan, "role": "MANAGER", "roleProfile": {"approvalLevel": "Trưởng kho", "approvalLimit": 5}}
+        assert call(url, path, "PUT", manager, lead)["role"] == "MANAGER" and profiles(created["id"]) == "0|1"
+        call(url, "/auth/me", token=lan_token, status=401)
+        lan_token = signed_in()
+        assert call(url, "/auth/me", token=lan_token)["role"] == "MANAGER"
+        call(url, f"/receipts/{receipt['id']}/approve", "POST", lan_token, status=403)
+        assert sql(env, f"SELECT created_by_id FROM stock_receipts WHERE id={receipt['id']}") == str(created["id"])
+        bodies = [{**lan, "role": "REQUESTER", "roleProfile": None}, lan, lead] * 3
+        with ThreadPoolExecutor(len(bodies)) as pool:
+            replies = list(pool.map(lambda body: send(url, path, "PUT", manager, body), bodies))
+        assert [status for status, _ in replies] == [200] * len(bodies)
+        final = call(url, path, token=manager)["role"]
+        assert profiles(created["id"]) == {"REQUESTER": "0|0", "CLERK": "1|0", "MANAGER": "0|1"}[final]
+        print("PASS  T02/T03 accounts: input checked, one role profile through nine competing edits, no self-approval after a role change", flush=True)
+
+        # T43: the last active manager cannot be locked or demoted, not even when two managers lock each other at once.
+        call(url, path, "PUT", manager, lan)
+        own = f"/users/{manager_id}"
+        boss = {"username": "demo_quanly", "fullName": "Quản lý", "department": "Kho", "role": "MANAGER",
+                "roleProfile": {"approvalLevel": "Quản lý", "approvalLimit": 0}}
+        lock = {"isActive": False, "reason": "Nghỉ việc"}
+        assert call(url, own + "/status", "PATCH", manager, lock, 409)["code"] == "LAST_MANAGER"
+        assert call(url, own, "PUT", manager, {**boss, "role": "REQUESTER"}, 409)["code"] == "LAST_MANAGER"
+        assert call(url, own, "PUT", manager, boss)["role"] == "MANAGER" and call(url, "/auth/me", token=manager)
+        call(url, path, "PUT", manager, lead)
+        lan_token = signed_in()
+        hold = subprocess.Popen(["psql", "-Xq", "-c", "BEGIN; SELECT id FROM users FOR UPDATE; SELECT pg_sleep(3); COMMIT"], env=env, stdout=subprocess.DEVNULL)
+        while sql(env, "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event='PgSleep'") == "0":
+            time.sleep(0.05)
+        with ThreadPoolExecutor(2) as pool:
+            replies = list(pool.map(lambda post: send(url, post[0], "PATCH", post[1], lock), [(path + "/status", manager), (own + "/status", lan_token)]))
+        assert hold.wait(10) == 0
+        assert sorted(status for status, _ in replies) in ([200, 409], [200, 401]), replies
+        assert sql(env, "SELECT count(*) FROM users JOIN warehouse_managers USING (id) WHERE is_active") == "1"
+        if replies[1][0] == 200:
+            manager, lan_token = lan_token, manager
+            call(url, own + "/status", "PATCH", manager, {"isActive": True, "reason": "Mở lại"})
+            manager = login(url, env, "demo_quanly", "MANAGER")
+        else:
+            call(url, path + "/status", "PATCH", manager, {"isActive": True, "reason": "Mở lại"})
+
+        # Locking needs a reason, closes every session and answers a login like a wrong password would.
+        call(url, path, "PUT", manager, lan)
+        lan_token = signed_in()
+        for bad in [{"isActive": False}, {"isActive": False, "reason": " "}, {"reason": "Nghỉ việc"}]:
+            call(url, path + "/status", "PATCH", manager, bad, 400)
+        off = call(url, path + "/status", "PATCH", manager, lock)
+        assert off["isActive"] is False and call(url, path + "/status", "PATCH", manager, lock) == off
+        call(url, "/auth/me", token=lan_token, status=401)
+        assert sign_in("lan.nt", password)[:2] == sign_in("lan.nt", "sai-mat-khau")[:2] and sign_in("lan.nt", password)[0] == 401
+        assert call(url, path + "/status", "PATCH", manager, {"isActive": True, "reason": "Đi làm lại"})["isActive"] is True
+        call(url, "/auth/me", token=lan_token, status=401)
+
+        # T43: a new password ends every old session.
+        sessions = [signed_in(), signed_in()]
+        change = lambda current, new, status: call(url, "/auth/change-password", "POST", sessions[0], {"currentPassword": current, "newPassword": new}, status)
+        for current, new in [("sai-mat-khau", changed), (password, "1234567"), (password, password), (None, changed), (password, None)]:
+            change(current, new, 400)
+        call(url, "/auth/me", token=sessions[0])
+        change(password, changed, 204)
+        for token in sessions:
+            call(url, "/auth/me", token=token, status=401)
+        assert sign_in("lan.nt", password)[0] == 401
+        call(url, "/auth/me", token=signed_in(changed))
+        call(url, "/auth/change-password", "POST", body={"currentPassword": changed, "newPassword": password}, status=401)
+        actions = sql(env, f"SELECT action, old_status, new_status, reason FROM audit_events WHERE entity_type='USER' AND entity_key='{created['id']}' ORDER BY id").splitlines()
+        assert actions[0] == "CREATE||ACTIVE|" and actions[-3:] == ["LOCK|ACTIVE|LOCKED|Nghỉ việc", "UNLOCK|LOCKED|ACTIVE|Đi làm lại", "CHANGE_PASSWORD|ACTIVE|ACTIVE|"]
+        assert sql(env, f"""SELECT before_data->>'role', after_data->>'role' FROM audit_events WHERE entity_type='USER' AND action='UPDATE'
+            AND entity_key='{created['id']}' ORDER BY id LIMIT 2""").splitlines() == ["CLERK|CLERK", "CLERK|MANAGER"]
+        print("PASS  T43 last manager kept, lock and new password end old sessions, account history has reasons", flush=True)
+
+        # T44: tokens that are not ours, then too many guesses from one address behind the proxy.
+        me = call(url, "/auth/me", token=manager)
+        now = int(time.time())
+        claims = {"sub": str(me["id"]), "role": "MANAGER", "ver": int(sql(env, f"SELECT auth_version FROM users WHERE id={me['id']}")), "jti": "x",
+                  "iss": env["Jwt__Issuer"], "aud": env["Jwt__Audience"], "iat": now, "nbf": now, "exp": now + 600}
+        assert call(url, "/auth/me", token=forge(env, claims)) == me
+        head, payload, _ = forge(env, claims).split(".")
+        for bad in [forge(env, claims, key=b"k" * 32), forge(env, {**claims, "aud": "other"}), forge(env, {**claims, "iss": "other"}),
+                    forge(env, {**claims, "iat": now - 900, "nbf": now - 900, "exp": now - 1}), forge(env, {**claims, "ver": claims["ver"] - 1}),
+                    forge(env, {**claims, "sub": str(created["id"])}), forge(env, claims, {"alg": "none"}), f"{head}.{payload}."]:
+            call(url, f"/receipts/{receipt['id']}/approve", "POST", bad, status=401, headers={"If-Match": '"1"'})
+        assert sql(env, f"SELECT status, version FROM stock_receipts WHERE id={receipt['id']}") == "PENDING|1"
+        guesses = 0
+        while (reply := sign_in("demo_thukho", f"doan-{guesses}", **{"X-Forwarded-For": "203.0.113.7"}))[0] == 401:
+            guesses += 1
+            assert guesses < 60, "nothing limits the guesses"
+        assert reply[0] == 429 and guesses >= 20 and 1 <= int(reply[2]["Retry-After"]) <= 60 and reply[2]["Retry-After"] in reply[1]["title"]
+        assert sign_in("demo_thukho", env["Demo__Password"], **{"X-Forwarded-For": "203.0.113.7"})[0] == 429
+        assert sign_in("demo_thukho", env["Demo__Password"], **{"X-Forwarded-For": "203.0.113.8"})[0] == 200
+        assert sign_in("demo_thukho", env["Demo__Password"], **{"X-Forwarded-For": "203.0.113.9, 203.0.113.7"})[0] == 429
+        call(url, "/auth/me", token=clerk)
+    written = (folder / "api.log").read_text("utf-8", "replace") + sql(env, "SELECT * FROM audit_events")
+    for secret in [password, changed, env["Demo__Password"], env["Jwt__SigningKeyBase64"], clerk, "doan-0", "AQAAAA"]:
+        assert secret not in written, "a secret reached the log or the audit trail"
+    print(f"PASS  T44 forged tokens change nothing, address blocked after {guesses} guesses while others sign in, no secret in log or audit", flush=True)
 
 
 def check_receipts(env, url, clerk, manager):
@@ -648,7 +1318,11 @@ def check_catalog(env, url, clerk, manager):
     print("PASS  T41 renamed item keeps its old name and unit on existing BM03 and BM04", flush=True)
 
 
+CHECKS = [check_clean, check_fixture, check_issues, check_chain, check_release, check_versions, check_upgrade, check_accounts, check_history, check_deploy]
+
+
 def main():
+    checks = [c for c in CHECKS if len(sys.argv) == 1 or c.__name__.removeprefix("check_") in sys.argv[1:]]
     find_postgres()
     with tempfile.TemporaryDirectory(prefix="warehouse-test-") as tmp:
         folder = Path(tmp)
@@ -657,16 +1331,21 @@ def main():
                "Jwt__Issuer": "demo-test", "Jwt__Audience": "demo-client", "Demo__Password": secrets.token_urlsafe(24),
                "Jwt__SigningKeyBase64": base64.b64encode(secrets.token_bytes(32)).decode()}
         data = str(folder / "pgdata")
-        run(env, "initdb", "-D", data, "-U", env["PGUSER"], "-A", "trust", "--no-locale", "-E", "UTF8")
+        run(env, "initdb", "--no-sync", "-D", data, "-U", env["PGUSER"], "-A", "trust", "--no-locale", "-E", "UTF8")
         # No pipes here: on Windows the server inherits them and the call would never return.
         subprocess.run(["pg_ctl", "-D", data, "-l", str(folder / "postgres.log"), "-w", "start", "-o",
-                        f"-c listen_addresses=127.0.0.1 -c unix_socket_directories= -p {env['PGPORT']}"],
+                        f"-c listen_addresses=127.0.0.1 -c unix_socket_directories= -c fsync=off -c max_connections=300 -p {env['PGPORT']}"],
                        env=env, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            check_clean(database(env, "opening"), folder)
-            check_fixture(database(env, "fixture"), folder)
-            check_issues(database(env, "issues"), folder)
-            check_chain(database(env, "chain"), folder)
+            migrate(database(env, "migrated"))
+            with ThreadPoolExecutor(4) as pool:
+                running = []
+                for check in checks:
+                    name = check.__name__.removeprefix("check_")
+                    (folder / name).mkdir()
+                    running.append(pool.submit(verify, check, database(env, name, "template1" if check in (check_clean, check_deploy) else "migrated"), folder / name))
+                for check in running:
+                    check.result()
         finally:
             run(env, "pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
 

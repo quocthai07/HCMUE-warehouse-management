@@ -23,23 +23,21 @@ services:
       - warehouse-net
     restart: unless-stopped
 
-  # Chạy một lần: migration và seed `clean`, chỉ khi ASPNETCORE_ENVIRONMENT=Development.
+  # Chạy một lần rồi thoát. Development: migration và seed `clean`. Môi trường khác: chỉ migration, không cần DEMO_PASSWORD.
   migrate:
     build: ./backend
     image: hcmue-warehouse/backend:local
     environment:
       <<: *backend-env
-      Demo__Password: ${DEMO_PASSWORD:?Thiếu DEMO_PASSWORD trong .env}
+      Demo__Password: ${DEMO_PASSWORD:-}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        if [ "$$ASPNETCORE_ENVIRONMENT" != "Development" ]; then
-          echo "ASPNETCORE_ENVIRONMENT=$$ASPNETCORE_ENVIRONMENT: bỏ qua migration và seed."
-          exit 0
-        fi
         set -e
         ./efbundle --connection "$$ConnectionStrings__DefaultConnection"
-        dotnet WarehouseManagement.dll --seed clean
+        if [ "$$ASPNETCORE_ENVIRONMENT" = "Development" ]; then
+          dotnet WarehouseManagement.dll --seed clean
+        fi
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,7 +48,12 @@ services:
   backend:
     build: ./backend
     image: hcmue-warehouse/backend:local
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      # Khi vận hành thật, backend dùng tài khoản warehouse_app của database/app-role.sql.
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-hcmue_warehouse};Username=${APP_DB_USER:-${POSTGRES_USER:-warehouse}};Password=${APP_DB_PASSWORD:-${POSTGRES_PASSWORD}}
+      # Lấy địa chỉ người dùng từ nginx để giới hạn đăng nhập theo từng máy. An toàn vì chỉ nginx gọi được cổng này.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
     expose:
       - "8080"
     depends_on:
