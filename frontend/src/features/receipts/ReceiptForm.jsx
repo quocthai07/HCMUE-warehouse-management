@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { listInventory } from '../requests/requestApi.js'
 import { createReceipt, lineHasDiscrepancy, listSuppliers, receiptLineProblem, resubmitReceipt } from './receiptApi.js'
+import { newRequestKey } from '../../api.js'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 
@@ -21,6 +22,7 @@ export default function ReceiptForm({ receipt, onCreated, onCancel }) {
   const [isolationArea, setIsolationArea] = useState(receipt?.isolationArea ?? '')
   const [discrepancyReason, setDiscrepancyReason] = useState(receipt?.discrepancyReason ?? '')
   const [lines, setLines] = useState(() => (receipt ? linesOf(receipt) : [blankLine()]))
+  const [clientRequestId] = useState(newRequestKey)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -61,8 +63,9 @@ export default function ReceiptForm({ receipt, onCreated, onCancel }) {
     if (hasDiscrepancy && !discrepancyReason.trim()) { setError('Có giao thiếu, giao thừa hoặc hàng lỗi thì phải ghi lý do chênh lệch.'); return }
     setBusy(true)
     try {
-      const save = receipt ? body => resubmitReceipt(receipt.id, body) : createReceipt
+      const save = receipt ? body => resubmitReceipt(receipt.id, body, receipt.version) : createReceipt
       onCreated(await save({
+        clientRequestId,
         supplierId: Number(supplierId),
         deliveredBy: deliveredBy.trim(),
         deliveredOn,

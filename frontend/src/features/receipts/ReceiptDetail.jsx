@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isStale } from '../../api.js'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import { formatTime } from '../requests/requestFormat.js'
@@ -47,7 +48,7 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
       updated(next, message(next))
     } catch (err) {
       setError(err.message)
-      if (err.code === 'INVALID_STATE') getReceipt(receiptId).then(setReceipt).catch(() => {})
+      if (isStale(err)) getReceipt(receiptId).then(setReceipt).catch(() => {})
     } finally {
       setBusy(false)
     }
@@ -98,7 +99,7 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
     if (at > new Date()) { setError('Thời điểm đối soát không được sau hiện tại.'); return }
     act(() => reconcileReceipt(receipt.id, {
       contactName: contactName.trim(), occurredAt: at.toISOString(), outcome: outcome.trim(), actionTaken: actionTaken.trim(),
-    }), r => `Đã ghi biên bản đối soát cho ${r.code}. Tồn kho không đổi.`)
+    }, receipt.version), r => `Đã ghi biên bản đối soát cho ${r.code}. Tồn kho không đổi.`)
   }
 
   return <>
@@ -112,7 +113,7 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => toggle('info')}>Trả bổ sung</button>
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => toggle('reject')}>Từ chối</button>
         <button type="button" className="btn btn-primary" disabled={busy}
-          onClick={() => act(() => approveReceipt(receipt.id), r => `Đã duyệt ${r.code}. Tồn kho đã cộng số hàng đạt chuẩn.`)}>Duyệt nhập kho</button>
+          onClick={() => act(() => approveReceipt(receipt.id, receipt.version), r => `Đã duyệt ${r.code}. Tồn kho đã cộng số hàng đạt chuẩn.`)}>Duyệt nhập kho</button>
       </>}
     </PageHeader>
     <section className="panel request-panel">
@@ -126,7 +127,7 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
       {decision && <form className="request-filters" onSubmit={event => {
         event.preventDefault()
         if (!reason.trim()) { setError(`Vui lòng nhập ${decision.label.toLowerCase()}.`); return }
-        act(() => decision.run(receipt.id, reason.trim()), decision.done)
+        act(() => decision.run(receipt.id, reason.trim(), receipt.version), decision.done)
       }}>
         <label className="field">{decision.label}
           <input value={reason} onChange={e => setReason(e.target.value)} maxLength={250} disabled={busy} required />

@@ -40,9 +40,10 @@ export function clearSession() {
 
 /**
  * Gọi `/api{path}`. Lỗi HTTP ném Error có `status`, `code`, `items` (danh sách SKU thiếu hàng...).
+ * `version` là phiên bản phiếu đang xem, gửi thành If-Match để máy chủ chặn quyết định trên bản cũ.
  * 401 với đúng token đang dùng sẽ xóa phiên và phát sự kiện hết phiên; 403 giữ nguyên phiên.
  */
-export async function request(path, { method, body, signal, messages, anonymous = false } = {}) {
+export async function request(path, { method, body, version, signal, messages, anonymous = false } = {}) {
   const token = anonymous ? null : getToken()
   if (!anonymous && !token) throw Object.assign(new Error('Vui lòng đăng nhập để tiếp tục.'), { status: 401 })
 
@@ -55,6 +56,7 @@ export async function request(path, { method, body, signal, messages, anonymous 
       headers: {
         Accept: 'application/json, application/problem+json',
         ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        ...(version !== undefined && { 'If-Match': `"${version}"` }),
         ...(token && { Authorization: 'Bearer ' + token }),
       },
     })
@@ -86,6 +88,13 @@ export async function request(path, { method, body, signal, messages, anonymous 
   }
   return data
 }
+
+/** Phiếu đã được người khác xử lý: tải lại chi tiết trước khi thao tác tiếp. */
+export const isStale = error => ['INVALID_STATE', 'VERSION_CONFLICT'].includes(error?.code)
+
+/** UUID cho một lần lập phiếu, giữ nguyên khi gửi lại. crypto.randomUUID chỉ có trên HTTPS nên không dùng được qua HTTP nội bộ. */
+export const newRequestKey = () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, digit =>
+  (digit ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (digit / 4)))).toString(16))
 
 function isAccount(user) {
   return user != null && user.id != null && typeof user.username === 'string' && Object.hasOwn(ROLE_LABELS, user.role)

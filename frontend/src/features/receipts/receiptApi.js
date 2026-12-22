@@ -27,15 +27,16 @@ export async function listReceipts(signal) {
 
 export const getReceipt = async (id, signal) => checked(await request(receiptPath(id), { signal, messages }))
 export const createReceipt = async body => checked(await request('/receipts', { method: 'POST', body, messages }))
-export const approveReceipt = async id => checked(await request(receiptPath(id) + '/approve', { method: 'POST', messages }))
-export const rejectReceipt = async (id, reason) =>
-  checked(await request(receiptPath(id) + '/reject', { method: 'POST', body: { reason }, messages }))
-export const requestReceiptInfo = async (id, reason) =>
-  checked(await request(receiptPath(id) + '/request-info', { method: 'POST', body: { reason }, messages }))
-export const resubmitReceipt = async (id, body) =>
-  checked(await request(receiptPath(id) + '/resubmit', { method: 'POST', body, messages }))
-export const reconcileReceipt = async (id, body) =>
-  checked(await request(receiptPath(id) + '/reconcile', { method: 'POST', body, messages }))
+export const approveReceipt = async (id, version) =>
+  checked(await request(receiptPath(id) + '/approve', { method: 'POST', version, messages }))
+export const rejectReceipt = async (id, reason, version) =>
+  checked(await request(receiptPath(id) + '/reject', { method: 'POST', body: { reason }, version, messages }))
+export const requestReceiptInfo = async (id, reason, version) =>
+  checked(await request(receiptPath(id) + '/request-info', { method: 'POST', body: { reason }, version, messages }))
+export const resubmitReceipt = async (id, body, version) =>
+  checked(await request(receiptPath(id) + '/resubmit', { method: 'POST', body, version, messages }))
+export const reconcileReceipt = async (id, body, version) =>
+  checked(await request(receiptPath(id) + '/reconcile', { method: 'POST', body, version, messages }))
 
 export async function listSuppliers(signal) {
   const data = await request('/suppliers', { signal, messages })

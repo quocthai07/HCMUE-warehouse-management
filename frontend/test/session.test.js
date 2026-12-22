@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SESSION_EXPIRED_EVENT, currentUser, getToken, login, logout, readInventory, request } from '../src/api.js'
+import { SESSION_EXPIRED_EVENT, currentUser, getToken, login, logout, readInventory, request, isStale, newRequestKey } from '../src/api.js'
 
 // sessionStorage và window giả cho môi trường Node.
 function fakeBrowser(t) {
@@ -92,4 +92,17 @@ test('Đăng xuất gọi API thu hồi token rồi xóa phiên, kể cả khi m
   fetch.mock.mockImplementation(async () => { throw new TypeError('network down') })
   await assert.rejects(logout())
   assert.equal(getToken(), null)
+})
+
+test('Khóa lập phiếu là UUID v4 mới mỗi lần, không cần HTTPS', () => {
+  const keys = Array.from({ length: 200 }, newRequestKey)
+  assert.equal(new Set(keys).size, 200)
+  for (const key of keys) assert.match(key, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+})
+
+test('Phiếu đã đổi trạng thái hoặc phiên bản thì cần tải lại', () => {
+  assert.equal(isStale({ code: 'INVALID_STATE' }), true)
+  assert.equal(isStale({ code: 'VERSION_CONFLICT' }), true)
+  assert.equal(isStale({ code: 'INSUFFICIENT_STOCK' }), false)
+  assert.equal(isStale(undefined), false)
 })

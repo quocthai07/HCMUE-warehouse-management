@@ -6,7 +6,7 @@
 .login-slogan p { font-size: clamp(2rem, 3.1vw, 2.95rem); font-weight: 700; letter-spacing: -.045em; line-height: 1.24; }
 .login-slogan p span { color: #a9e0fa; }
 .login-slogan small { display: block; margin-top: 30px; font-size: .97rem; color: #ecf7ff; }
-.login-brand .campus { margin: 0; flex: none; }
+.login-brand .campus { margin: 0; }
 
 .login-body { display: grid; place-items: center; padding: 32px 24px; }
 .login-body form { display: grid; gap: 22px; width: min(100%, 420px); }

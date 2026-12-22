@@ -22,9 +22,12 @@ const issuePath = id => '/issues/' + documentId(id, 'PX')
 export const getIssue = async (issueId, signal) => request(issuePath(issueId), { signal })
 export const createIssue = (requestId, body) =>
   request('/requests/' + documentId(requestId, 'DX') + '/issues', { method: 'POST', body })
-export const approveIssue = issueId => request(issuePath(issueId) + '/approve', { method: 'POST' })
-export const rejectIssue = (issueId, reason) => request(issuePath(issueId) + '/reject', { method: 'POST', body: { reason } })
-export const requestIssueInfo = (issueId, reason) => request(issuePath(issueId) + '/request-info', { method: 'POST', body: { reason } })
-export const resubmitIssue = (issueId, body) => request(issuePath(issueId) + '/resubmit', { method: 'POST', body })
-export const completeIssue = (issueId, body) =>
-  request(issuePath(issueId) + '/complete', { method: 'POST', body })
+export const approveIssue = (issueId, version) => request(issuePath(issueId) + '/approve', { method: 'POST', version })
+export const rejectIssue = (issueId, reason, version) =>
+  request(issuePath(issueId) + '/reject', { method: 'POST', body: { reason }, version })
+export const requestIssueInfo = (issueId, reason, version) =>
+  request(issuePath(issueId) + '/request-info', { method: 'POST', body: { reason }, version })
+export const resubmitIssue = (issueId, body, version) =>
+  request(issuePath(issueId) + '/resubmit', { method: 'POST', body, version })
+export const completeIssue = (issueId, body, version) =>
+  request(issuePath(issueId) + '/complete', { method: 'POST', body, version })
