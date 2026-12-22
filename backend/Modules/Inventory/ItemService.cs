@@ -1,5 +1,4 @@
 using System.Data;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -8,6 +7,7 @@ using WarehouseManagement.Data;
 using WarehouseManagement.Modules.StockIssues;
 using WarehouseManagement.Modules.StockReceipts;
 using WarehouseManagement.Modules.StockRequests;
+using WarehouseManagement.Modules.Stocktakes;
 
 namespace WarehouseManagement.Modules.Inventory;
 
@@ -85,7 +85,9 @@ public sealed partial class ItemService(WarehouseDbContext db, StockService stoc
         var before = await LockAsync(sku, ct);
         var used = await db.Set<StockRequestLine>().AnyAsync(l => l.Sku == sku, ct)
             || await db.Set<StockIssueLine>().AnyAsync(l => l.Sku == sku, ct)
-            || await db.Set<StockReceiptLine>().AnyAsync(l => l.Sku == sku, ct);
+            || await db.Set<StockReceiptLine>().AnyAsync(l => l.Sku == sku, ct)
+            || await db.Set<StocktakeLine>().AnyAsync(l => l.Sku == sku, ct)
+            || await db.Set<StockMovement>().AnyAsync(m => m.Sku == sku, ct);
 
         if (!used && before is { OnHand: 0, Reserved: 0, Damaged: 0 })
         {
@@ -127,24 +129,13 @@ public sealed partial class ItemService(WarehouseDbContext db, StockService stoc
     async Task<Item> LockAsync(string sku, CancellationToken ct) =>
         (await stock.LockItemsAsync([sku], ct)).GetValueOrDefault(sku) ?? throw NotFound();
 
-    void Audit(string action, long actorId, string? reason, Item? before, Item? after) => db.Add(new AuditEvent
-    {
-        EntityType = "ITEM",
-        EntityKey = (after ?? before)!.Sku,
-        Action = action,
-        ActorId = actorId,
-        OccurredAt = DateTimeOffset.UtcNow,
-        OldStatus = StatusOf(before),
-        NewStatus = StatusOf(after),
-        Reason = reason,
-        BeforeData = Snapshot(before),
-        AfterData = Snapshot(after),
-    });
+    void Audit(string action, long actorId, string? reason, Item? before, Item? after) => db.Add(AuditEvent.For(
+        "ITEM", (after ?? before)!.Sku, action, actorId, StatusOf(before), StatusOf(after), reason, Snapshot(before), Snapshot(after)));
 
     static string? StatusOf(Item? item) => item is null ? null : item.IsActive ? "ACTIVE" : "INACTIVE";
 
-    static JsonDocument? Snapshot(Item? item) => item is null ? null : JsonSerializer.SerializeToDocument(
-        new { item.Name, item.CategoryId, item.Unit, item.Specification, item.MinimumStock, item.IsActive }, JsonSerializerOptions.Web);
+    static object? Snapshot(Item? item) => item is null ? null
+        : new { item.Name, item.CategoryId, item.Unit, item.Specification, item.MinimumStock, item.IsActive };
 
     static string ReadReason(string? value)
     {

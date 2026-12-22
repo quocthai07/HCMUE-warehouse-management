@@ -224,6 +224,12 @@ namespace WarehouseManagement.Data.Migrations
                         .HasColumnType("character varying(250)")
                         .HasColumnName("specification");
 
+                    b.Property<long>("StockVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("stock_version");
+
                     b.Property<string>("Unit")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -246,6 +252,74 @@ namespace WarehouseManagement.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WarehouseManagement.Modules.Inventory.StockMovement", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("ActorId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("actor_id");
+
+                    b.Property<long>("AuditEventId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("audit_event_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset>("PostedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posted_at");
+
+                    b.Property<int>("QuantityDelta")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity_delta");
+
+                    b.Property<int>("ReservedDelta")
+                        .HasColumnType("integer")
+                        .HasColumnName("reserved_delta");
+
+                    b.Property<string>("Sku")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("sku");
+
+                    b.Property<long>("SourceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_id");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("source_type");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("AuditEventId");
+
+                    b.HasIndex("Sku", "PostedAt");
+
+                    b.HasIndex("SourceType", "SourceId", "Sku", "Kind")
+                        .IsUnique();
+
+                    b.ToTable("stock_movements", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_movements_kind", "CASE kind WHEN 'OPENING' THEN quantity_delta >= reserved_delta AND reserved_delta >= 0 WHEN 'RESERVE' THEN quantity_delta = 0 AND reserved_delta > 0 WHEN 'RELEASE' THEN quantity_delta = 0 AND reserved_delta < 0 WHEN 'ISSUE' THEN quantity_delta < 0 AND reserved_delta = quantity_delta WHEN 'RECEIPT' THEN quantity_delta > 0 AND reserved_delta = 0 WHEN 'ADJUSTMENT' THEN quantity_delta <> 0 AND reserved_delta = 0 ELSE false END");
+                        });
+                });
+
             modelBuilder.Entity("WarehouseManagement.Modules.StockIssues.StockIssue", b =>
                 {
                     b.Property<long>("Id")
@@ -262,6 +336,10 @@ namespace WarehouseManagement.Data.Migrations
                     b.Property<long?>("ApprovedById")
                         .HasColumnType("bigint")
                         .HasColumnName("approved_by_id");
+
+                    b.Property<Guid?>("ClientRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_request_id");
 
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone")
@@ -316,16 +394,25 @@ namespace WarehouseManagement.Data.Migrations
                         .HasDefaultValue("PENDING")
                         .HasColumnName("status");
 
+                    b.Property<long>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ApprovedById");
-
-                    b.HasIndex("CreatedById");
 
                     b.HasIndex("HandedOverById");
 
                     b.HasIndex("RequestId")
                         .IsUnique();
+
+                    b.HasIndex("CreatedById", "ClientRequestId")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "CreatedAt");
 
                     b.ToTable("stock_issues", null, t =>
                         {
@@ -392,6 +479,10 @@ namespace WarehouseManagement.Data.Migrations
                         .HasColumnName("id");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid?>("ClientRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_request_id");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -462,13 +553,22 @@ namespace WarehouseManagement.Data.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("supplier_name");
 
-                    b.HasKey("Id");
+                    b.Property<long>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
 
-                    b.HasIndex("CreatedById");
+                    b.HasKey("Id");
 
                     b.HasIndex("ReviewedById");
 
                     b.HasIndex("SupplierId");
+
+                    b.HasIndex("CreatedById", "ClientRequestId")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "CreatedAt");
 
                     b.ToTable("stock_receipts", null, t =>
                         {
@@ -632,6 +732,10 @@ namespace WarehouseManagement.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<Guid?>("ClientRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_request_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -687,23 +791,32 @@ namespace WarehouseManagement.Data.Migrations
                         .HasDefaultValue("PENDING")
                         .HasColumnName("status");
 
+                    b.Property<long>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("CreatedById");
-
-                    b.HasIndex("RequesterId");
-
                     b.HasIndex("ReviewedById");
+
+                    b.HasIndex("CreatedById", "ClientRequestId")
+                        .IsUnique();
+
+                    b.HasIndex("RequesterId", "CreatedAt");
+
+                    b.HasIndex("Status", "CreatedAt");
 
                     b.ToTable("stock_requests", null, t =>
                         {
                             t.HasCheckConstraint("ck_stock_requests_needed_on", "needed_on >= (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date");
 
-                            t.HasCheckConstraint("ck_stock_requests_rejection_reason", "status <> 'REJECTED' OR coalesce(rejection_reason, '') ~ '[^[:space:]]'");
+                            t.HasCheckConstraint("ck_stock_requests_rejection_reason", "status NOT IN ('REJECTED', 'NEEDS_INFO') OR coalesce(rejection_reason, '') ~ '[^[:space:]]'");
 
                             t.HasCheckConstraint("ck_stock_requests_reviewer", "reviewed_by_id <> created_by_id");
 
-                            t.HasCheckConstraint("ck_stock_requests_status", "status IN ('PENDING', 'APPROVED', 'REJECTED', 'COMPLETED')");
+                            t.HasCheckConstraint("ck_stock_requests_status", "status IN ('PENDING', 'NEEDS_INFO', 'APPROVED', 'REJECTED', 'COMPLETED')");
                         });
                 });
 
@@ -722,9 +835,21 @@ namespace WarehouseManagement.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("available_at_creation");
 
+                    b.Property<string>("ItemName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("item_name");
+
                     b.Property<int>("Quantity")
                         .HasColumnType("integer")
                         .HasColumnName("quantity");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("unit");
 
                     b.HasKey("RequestId", "Sku");
 
@@ -733,6 +858,172 @@ namespace WarehouseManagement.Data.Migrations
                     b.ToTable("stock_request_lines", null, t =>
                         {
                             t.HasCheckConstraint("ck_stock_request_lines_quantity", "quantity > 0 AND quantity <= available_at_creation");
+                        });
+                });
+
+            modelBuilder.Entity("WarehouseManagement.Modules.Stocktakes.Stocktake", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset?>("AppliedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("applied_at");
+
+                    b.Property<long?>("AppliedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("applied_by_id");
+
+                    b.Property<string>("Area")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("area");
+
+                    b.Property<Guid?>("ClientRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_request_id");
+
+                    b.Property<DateTimeOffset>("CountedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("counted_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("CreatedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("created_by_id");
+
+                    b.Property<string>("Participants")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("participants");
+
+                    b.Property<string>("ProposedAction")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("proposed_action");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("rejection_reason");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<long?>("ReviewedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reviewed_by_id");
+
+                    b.Property<int>("RoundNumber")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("round_number");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasDefaultValue("COUNTING")
+                        .HasColumnName("status");
+
+                    b.Property<long>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AppliedById");
+
+                    b.HasIndex("ReviewedById");
+
+                    b.HasIndex("CreatedById", "ClientRequestId")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.ToTable("stocktakes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stocktakes_rejection_reason", "status NOT IN ('REJECTED', 'NEEDS_INFO') OR coalesce(rejection_reason, '') ~ '[^[:space:]]'");
+
+                            t.HasCheckConstraint("ck_stocktakes_reviewer", "reviewed_by_id <> created_by_id");
+
+                            t.HasCheckConstraint("ck_stocktakes_round_number", "round_number > 0");
+
+                            t.HasCheckConstraint("ck_stocktakes_status", "status IN ('COUNTING', 'PENDING', 'NEEDS_INFO', 'APPROVED', 'REJECTED', 'CLOSED')");
+                        });
+                });
+
+            modelBuilder.Entity("WarehouseManagement.Modules.Stocktakes.StocktakeLine", b =>
+                {
+                    b.Property<long>("StocktakeId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("stocktake_id");
+
+                    b.Property<string>("Sku")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("sku");
+
+                    b.Property<int>("BookQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("book_quantity");
+
+                    b.Property<int?>("CountedQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("counted_quantity");
+
+                    b.Property<int?>("Difference")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("integer")
+                        .HasColumnName("difference")
+                        .HasComputedColumnSql("counted_quantity - book_quantity", true);
+
+                    b.Property<string>("ItemName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("item_name");
+
+                    b.Property<int?>("ProposedQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("proposed_quantity");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("reason");
+
+                    b.Property<long>("StockVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("stock_version");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("unit");
+
+                    b.HasKey("StocktakeId", "Sku");
+
+                    b.HasIndex("Sku");
+
+                    b.ToTable("stocktake_lines", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stocktake_lines_quantity", "book_quantity >= 0 AND coalesce(counted_quantity, 0) >= 0 AND coalesce(proposed_quantity, 0) >= 0");
                         });
                 });
 
@@ -793,6 +1084,29 @@ namespace WarehouseManagement.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Category");
+                });
+
+            modelBuilder.Entity("WarehouseManagement.Modules.Inventory.StockMovement", b =>
+                {
+                    b.HasOne("WarehouseManagement.Modules.Auth.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WarehouseManagement.Common.AuditEvent", "AuditEvent")
+                        .WithMany()
+                        .HasForeignKey("AuditEventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WarehouseManagement.Modules.Inventory.Item", null)
+                        .WithMany()
+                        .HasForeignKey("Sku")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AuditEvent");
                 });
 
             modelBuilder.Entity("WarehouseManagement.Modules.StockIssues.StockIssue", b =>
@@ -921,6 +1235,40 @@ namespace WarehouseManagement.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("WarehouseManagement.Modules.Stocktakes.Stocktake", b =>
+                {
+                    b.HasOne("WarehouseManagement.Modules.Auth.User", null)
+                        .WithMany()
+                        .HasForeignKey("AppliedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("WarehouseManagement.Modules.Auth.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WarehouseManagement.Modules.Auth.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("WarehouseManagement.Modules.Stocktakes.StocktakeLine", b =>
+                {
+                    b.HasOne("WarehouseManagement.Modules.Inventory.Item", null)
+                        .WithMany()
+                        .HasForeignKey("Sku")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WarehouseManagement.Modules.Stocktakes.Stocktake", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("StocktakeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("WarehouseManagement.Modules.Auth.WarehouseClerk", b =>
                 {
                     b.HasOne("WarehouseManagement.Modules.Auth.User", null)
@@ -952,6 +1300,11 @@ namespace WarehouseManagement.Data.Migrations
                 });
 
             modelBuilder.Entity("WarehouseManagement.Modules.StockRequests.StockRequest", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("WarehouseManagement.Modules.Stocktakes.Stocktake", b =>
                 {
                     b.Navigation("Lines");
                 });

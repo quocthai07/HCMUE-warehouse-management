@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using WarehouseManagement.Modules.Auth;
@@ -18,6 +19,27 @@ public class AuditEvent
     public string? Reason { get; set; }
     public JsonDocument? BeforeData { get; set; }
     public JsonDocument? AfterData { get; set; }
+
+    public static AuditEvent For(string entityType, object entityKey, string action, long actorId, string? oldStatus,
+        string? newStatus, string? reason = null, object? before = null, object? after = null, string? fingerprint = null)
+    {
+        var data = after is null ? null : JsonSerializer.SerializeToNode(after, JsonSerializerOptions.Web);
+        if (fingerprint is not null) (data ??= new JsonObject())["fingerprint"] = fingerprint;
+        var now = DateTimeOffset.UtcNow;
+        return new AuditEvent
+        {
+            EntityType = entityType,
+            EntityKey = entityKey.ToString()!,
+            Action = action,
+            ActorId = actorId,
+            OccurredAt = now.AddTicks(-(now.Ticks % 10)), // timestamptz lưu tới micro giây
+            OldStatus = oldStatus,
+            NewStatus = newStatus,
+            Reason = reason,
+            BeforeData = before is null ? null : JsonSerializer.SerializeToDocument(before, JsonSerializerOptions.Web),
+            AfterData = data?.Deserialize<JsonDocument>(),
+        };
+    }
 }
 
 public class AuditEventConfiguration : IEntityTypeConfiguration<AuditEvent>

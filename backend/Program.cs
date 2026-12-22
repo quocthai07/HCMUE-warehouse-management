@@ -5,6 +5,7 @@ using WarehouseManagement.Common;
 using WarehouseManagement.Data;
 using WarehouseManagement.Modules.Auth;
 using WarehouseManagement.Modules.Inventory;
+using WarehouseManagement.Modules.Notifications;
 using WarehouseManagement.Modules.StockIssues;
 using WarehouseManagement.Modules.StockReceipts;
 using WarehouseManagement.Modules.StockRequests;
@@ -21,6 +22,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
     .Configure<JwtOptions>(TokenService.ConfigureBearer);
 builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(LoginLimit.Configure);
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -34,19 +36,40 @@ if (args.Contains("--seed"))
     return;
 }
 
+if (args.Contains("--bootstrap-manager"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    try
+    {
+        var manager = await scope.ServiceProvider.GetRequiredService<UserService>()
+            .BootstrapManagerAsync(app.Configuration.GetSection("Bootstrap"), CancellationToken.None);
+        Console.WriteLine($"Đã tạo quản lý kho đầu tiên: {manager.Username}.");
+    }
+    catch (ApiException error)
+    {
+        Console.Error.WriteLine(error.Message);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 app.Services.GetRequiredService<JwtOptions>();
 if (app.Environment.IsDevelopment())
     app.MapOpenApi().RequireAuthorization();
 
 app.UseHttpsRedirection();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
 var api = app.MapGroup("/api").RequireAuthorization().AddEndpointFilter(ApiErrors.HandleAsync);
 api.MapAuthEndpoints();
+api.MapUserEndpoints();
 api.MapInventoryEndpoints();
 api.MapRequestEndpoints();
 api.MapIssueEndpoints();
 api.MapReceiptEndpoints();
+api.MapAuditEndpoints();
+api.MapNotificationEndpoints();
 
 app.Run();

@@ -1,3 +1,5 @@
+using WarehouseManagement.Common;
+
 namespace WarehouseManagement.Modules.StockRequests;
 
 public record CreateStockRequestLineDto(string? Sku, int Quantity);
@@ -7,7 +9,8 @@ public record CreateStockRequestRequest(
     string? Receiver,
     string? Purpose,
     DateOnly NeededOn,
-    List<CreateStockRequestLineDto?>? Lines);
+    List<CreateStockRequestLineDto?>? Lines,
+    Guid? ClientRequestId);
 
 public record RejectStockRequestRequest(string? Reason);
 
@@ -22,6 +25,7 @@ public record StockRequestDto(
     long Id,
     string Code,
     string Status,
+    long Version,
     long RequesterId,
     long CreatedById,
     DateTimeOffset CreatedAt,
@@ -37,4 +41,4 @@ public record StockRequestDto(
     string? IssueStatus = null,
     DateTimeOffset? IssueCreatedAt = null,
     DateTimeOffset? IssueApprovedAt = null,
-    DateTimeOffset? IssueCompletedAt = null);
+    DateTimeOffset? IssueCompletedAt = null) : IVersioned;

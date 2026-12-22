@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using WarehouseManagement.Common;
 
 namespace WarehouseManagement.Modules.StockIssues;
 
 public record PreparedLineDto(string Sku, int PreparedQuantity);
 
-public record CreateStockIssueRequest(bool PreparedInFull, List<PreparedLineDto>? Lines);
+public record CreateStockIssueRequest(bool PreparedInFull, List<PreparedLineDto>? Lines, Guid? ClientRequestId);
 
 public record ReviewStockIssueRequest(string? Reason);
 
@@ -33,6 +34,7 @@ public record StockIssueDto(
     DateTimeOffset CreatedAt,
     long CreatedById,
     string Status,
+    long Version,
     long? ApprovedById,
     DateTimeOffset? ApprovedAt,
     List<StockIssueLineDto> Lines,
@@ -42,7 +44,7 @@ public record StockIssueDto(
     DateTimeOffset? LeftAt,
     long? HandedOverById,
     DateTimeOffset? CompletedAt,
-    string? RejectionReason);
+    string? RejectionReason) : IVersioned;
 
 public sealed class OffsetTimeConverter : JsonConverter<DateTimeOffset>
 {

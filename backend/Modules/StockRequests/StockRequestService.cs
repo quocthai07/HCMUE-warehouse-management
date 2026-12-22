@@ -10,17 +10,13 @@ namespace WarehouseManagement.Modules.StockRequests;
 public class StockRequestService(WarehouseDbContext db, StockService stock)
 {
     /// <summary>Danh sách BM02 theo phạm vi vai trò.</summary>
-    public async Task<List<StockRequestDto>> ListAsync(long actorId, string role, CancellationToken ct)
+    public Task<object> ListAsync(long actorId, string role, Paging paging, CancellationToken ct)
     {
-        var query = ApplyVisibilityScope(db.Set<StockRequest>().AsNoTracking(), actorId, role);
-
-        var requests = await query
+        var requests = ApplyVisibilityScope(db.Set<StockRequest>().AsNoTracking(), actorId, role)
             .Include(r => r.Lines)
             .OrderByDescending(r => r.CreatedAt)
-            .ThenByDescending(r => r.Id)
-            .ToListAsync(ct);
-
-        return await ToDtosAsync(requests, ct);
+            .ThenByDescending(r => r.Id);
+        return paging.ReadOrAllAsync(requests, rows => ToDtosAsync(rows, ct), ct);
     }
 
     /// <summary>Chi tiết một BM02. Ngoài phạm vi xem trả null để endpoint trả 404.</summary>
@@ -39,6 +35,11 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
     /// <summary>FR03 · Người yêu cầu tự lập BM02. Lưu khả dụng lúc lập, chưa giữ tồn.</summary>
     public async Task<StockRequestDto> CreateAsync(CreateStockRequestRequest body, long actorId, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        var fingerprint = Documents.Fingerprint(body with { ClientRequestId = null });
+        if (await db.FindCreatedAsync<StockRequest>("STOCK_REQUEST", actorId, body.ClientRequestId, fingerprint, ct) is { } createdId)
+            return (await GetAsync(createdId, actorId, "REQUESTER", ct))!;
+
         var department = body.Department?.Trim() ?? "";
         var receiver = body.Receiver?.Trim() ?? "";
         var purpose = body.Purpose?.Trim() ?? "";
@@ -60,8 +61,7 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
         var requestedLines = ValidateAndMapLines(body.Lines);
         var skus = requestedLines.Keys.OrderBy(s => s, StringComparer.Ordinal).ToArray();
 
-        // Mục 3.1: mở transaction ReadCommitted và khóa items theo SKU tăng dần trước khi đọc tồn khả dụng.
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        // Mục 3.1: khóa items theo SKU tăng dần trước khi đọc tồn khả dụng.
         var items = await stock.LockItemsAsync(skus, ct);
 
         var unknownSkus = skus.Where(sku => !items.ContainsKey(sku)).ToList();
@@ -92,11 +92,14 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
             Purpose = purpose,
             NeededOn = body.NeededOn,
             Status = StockRequestStatus.Pending,
+            ClientRequestId = body.ClientRequestId,
             Lines = requestedLines
                 .OrderBy(kv => kv.Key, StringComparer.Ordinal)
                 .Select(kv => new StockRequestLine
                 {
                     Sku = kv.Key,
+                    ItemName = items[kv.Key].Name,
+                    Unit = items[kv.Key].Unit,
                     Quantity = kv.Value,
                     AvailableAtCreation = items[kv.Key].Available(),
                 })
@@ -105,13 +108,15 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
 
         db.Add(request);
         await db.SaveChangesAsync(ct);
+        db.Add(AuditEvent.For("STOCK_REQUEST", request.Id, "CREATE", actorId, null, request.Status, fingerprint: fingerprint));
+        await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
         return (await ToDtosAsync([request], ct))[0];
     }
 
     /// <summary>FR04 · Quản lý duyệt toàn bộ BM02 và giữ chỗ (tăng Reserved).</summary>
-    public async Task<StockRequestDto> ApproveAsync(long requestId, long actorId, CancellationToken ct)
+    public async Task<StockRequestDto> ApproveAsync(long requestId, string? ifMatch, long actorId, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
 
@@ -126,7 +131,7 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
         // RBTV1: cấm tự duyệt phiếu mình lập.
         if (request.CreatedById == actorId || request.RequesterId == actorId)
             throw Forbidden("Không được tự duyệt phiếu mình lập.");
-
+        request.RequireVersion(ifMatch);
         if (request.Status != StockRequestStatus.Pending)
             throw Conflict(ErrorCodes.InvalidState, "Đề xuất không ở trạng thái chờ duyệt.");
 
@@ -135,9 +140,11 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
         var quantities = request.Lines
             .OrderBy(l => l.Sku, StringComparer.Ordinal)
             .ToDictionary(l => l.Sku, l => l.Quantity);
-        await stock.ReserveAsync(quantities, ct);
+        var approval = AuditEvent.For("STOCK_REQUEST", request.Id, "APPROVE", actorId, StockRequestStatus.Pending, StockRequestStatus.Approved);
+        await stock.ReserveAsync(approval, quantities, ct);
 
         request.Approve(actorId, Now());
+        db.Add(approval);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
@@ -145,7 +152,7 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
     }
 
     /// <summary>FR04 · Quản lý từ chối BM02 (bắt buộc có lý do, tồn giữ nguyên).</summary>
-    public async Task<StockRequestDto> RejectAsync(long requestId, RejectStockRequestRequest body, long actorId, CancellationToken ct)
+    public async Task<StockRequestDto> RejectAsync(long requestId, RejectStockRequestRequest body, string? ifMatch, long actorId, CancellationToken ct)
     {
         // RBTV4: lý do sau khi bỏ khoảng trắng không được trống.
         var reason = body.Reason?.Trim();
@@ -162,18 +169,20 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
 
         if (request.CreatedById == actorId || request.RequesterId == actorId)
             throw Forbidden("Không được tự xử lý phiếu mình lập.");
-
+        request.RequireVersion(ifMatch);
         if (request.Status != StockRequestStatus.Pending)
             throw Conflict(ErrorCodes.InvalidState, "Đề xuất không ở trạng thái chờ duyệt.");
 
         request.Reject(actorId, reason, Now());
+        db.Add(AuditEvent.For("STOCK_REQUEST", request.Id, "REJECT", actorId, StockRequestStatus.Pending, request.Status, reason));
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
         return (await ToDtosAsync([request], ct))[0];
     }
 
-    static IQueryable<StockRequest> ApplyVisibilityScope(IQueryable<StockRequest> query, long actorId, string role) =>
+    /// <summary>Quyền đọc BM02 hiện tại, dùng chung cho danh sách, chi tiết và thông báo.</summary>
+    internal static IQueryable<StockRequest> ApplyVisibilityScope(IQueryable<StockRequest> query, long actorId, string role) =>
         role switch
         {
             "MANAGER" => query,
@@ -210,13 +219,8 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
         if (requests.Count == 0) return [];
 
         var requestIds = requests.Select(r => r.Id).ToArray();
-        var skus = requests.SelectMany(r => r.Lines).Select(l => l.Sku).Distinct().ToArray();
 
-        // Đọc thông tin tên/ĐVT mặt hàng và issueId bằng 2 câu truy vấn gộp (tránh N+1 query).
-        var items = await db.Set<Item>().AsNoTracking()
-            .Where(i => skus.Contains(i.Sku))
-            .ToDictionaryAsync(i => i.Sku, ct);
-
+        // Đọc phiếu xuất của mọi đề xuất bằng một câu truy vấn gộp (tránh N+1 query).
         var issueByRequestId = await db.Set<StockIssue>().AsNoTracking()
             .Where(i => requestIds.Contains(i.RequestId))
             .Select(i => new { i.RequestId, i.Id, i.Status, i.CreatedAt, i.ApprovedAt, i.CompletedAt })
@@ -229,6 +233,7 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
                 r.Id,
                 $"DX-{r.Id:D4}",
                 r.Status,
+                r.Version,
                 r.RequesterId,
                 r.CreatedById,
                 r.CreatedAt,
@@ -242,11 +247,7 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
                 issue?.Id,
                 r.Lines
                     .OrderBy(l => l.Sku, StringComparer.Ordinal)
-                    .Select(l =>
-                    {
-                        var item = items[l.Sku];
-                        return new StockRequestLineDto(l.Sku, item.Name, item.Unit, l.Quantity, l.AvailableAtCreation);
-                    })
+                    .Select(l => new StockRequestLineDto(l.Sku, l.ItemName, l.Unit, l.Quantity, l.AvailableAtCreation))
                     .ToList(),
                 issue?.Status,
                 issue?.CreatedAt,

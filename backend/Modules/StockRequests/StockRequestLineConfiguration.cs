@@ -15,6 +15,8 @@ public class StockRequestLineConfiguration : IEntityTypeConfiguration<StockReque
         builder.HasKey(x => new { x.RequestId, x.Sku });
         builder.Property(x => x.RequestId).HasColumnName("request_id");
         builder.Property(x => x.Sku).HasColumnName("sku").HasMaxLength(32);
+        builder.Property(x => x.ItemName).HasColumnName("item_name").HasMaxLength(120);
+        builder.Property(x => x.Unit).HasColumnName("unit").HasMaxLength(20);
         builder.Property(x => x.Quantity).HasColumnName("quantity");
         builder.Property(x => x.AvailableAtCreation).HasColumnName("available_at_creation");
 

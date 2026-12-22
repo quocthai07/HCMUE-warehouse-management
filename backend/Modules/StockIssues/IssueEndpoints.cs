@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Mvc;
 using WarehouseManagement.Common;
 
 namespace WarehouseManagement.Modules.StockIssues;
@@ -16,7 +17,7 @@ public static class IssueEndpoints
             .RequireAuthorization(p => p.RequireRole("CLERK"));
 
         api.MapGet("/issues",
-                (string? status, StockIssueService service, CancellationToken ct) => service.ListAsync(status, ct))
+                (string? status, [AsParameters] Paging paging, StockIssueService service, CancellationToken ct) => service.ListAsync(status, paging, ct))
             .RequireAuthorization(p => p.RequireRole("CLERK", "MANAGER"));
 
         api.MapGet("/issues/{issueId:long}",
@@ -27,28 +28,28 @@ public static class IssueEndpoints
             .RequireAuthorization(p => p.RequireRole("CLERK", "MANAGER"));
 
         api.MapPost("/issues/{issueId:long}/approve",
-                async (long issueId, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
-                    Results.Ok(await service.ApproveAsync(issueId, user.ActorId(), ct)))
+                async (long issueId, [FromHeader(Name = "If-Match")] string? ifMatch, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
+                    Results.Ok(await service.ApproveAsync(issueId, ifMatch, user.ActorId(), ct)))
             .RequireAuthorization(p => p.RequireRole("MANAGER"));
 
         api.MapPost("/issues/{issueId:long}/reject",
-                async (long issueId, ReviewStockIssueRequest body, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
-                    Results.Ok(await service.RejectAsync(issueId, body, user.ActorId(), ct)))
+                async (long issueId, ReviewStockIssueRequest body, [FromHeader(Name = "If-Match")] string? ifMatch, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
+                    Results.Ok(await service.RejectAsync(issueId, body, ifMatch, user.ActorId(), ct)))
             .RequireAuthorization(p => p.RequireRole("MANAGER"));
 
         api.MapPost("/issues/{issueId:long}/request-info",
-                async (long issueId, ReviewStockIssueRequest body, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
-                    Results.Ok(await service.RequestInfoAsync(issueId, body, user.ActorId(), ct)))
+                async (long issueId, ReviewStockIssueRequest body, [FromHeader(Name = "If-Match")] string? ifMatch, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
+                    Results.Ok(await service.RequestInfoAsync(issueId, body, ifMatch, user.ActorId(), ct)))
             .RequireAuthorization(p => p.RequireRole("MANAGER"));
 
         api.MapPost("/issues/{issueId:long}/resubmit",
-                async (long issueId, CreateStockIssueRequest body, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
-                    Results.Ok(await service.ResubmitAsync(issueId, body, user.ActorId(), ct)))
+                async (long issueId, CreateStockIssueRequest body, [FromHeader(Name = "If-Match")] string? ifMatch, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
+                    Results.Ok(await service.ResubmitAsync(issueId, body, ifMatch, user.ActorId(), ct)))
             .RequireAuthorization(p => p.RequireRole("CLERK"));
 
         api.MapPost("/issues/{issueId:long}/complete",
-                async (long issueId, CompleteStockIssueRequest body, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
-                    Results.Ok(await service.CompleteAsync(issueId, body, user.ActorId(), ct)))
+                async (long issueId, CompleteStockIssueRequest body, [FromHeader(Name = "If-Match")] string? ifMatch, ClaimsPrincipal user, StockIssueService service, CancellationToken ct) =>
+                    Results.Ok(await service.CompleteAsync(issueId, body, ifMatch, user.ActorId(), ct)))
             .RequireAuthorization(p => p.RequireRole("CLERK"));
 
         return api;
