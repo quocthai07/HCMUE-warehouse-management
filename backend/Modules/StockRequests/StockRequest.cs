@@ -37,6 +37,28 @@ public class StockRequest : IDocument
         Version++;
     }
 
+    public void RequestInfo(long actorId, string reason, DateTimeOffset now)
+    {
+        Status = StockRequestStatus.NeedsInfo;
+        RejectionReason = reason;
+        ReviewedById = actorId;
+        ReviewedAt = now;
+        Version++;
+    }
+
+    public void Resubmit(string department, string receiver, string purpose, DateOnly neededOn)
+    {
+        Department = department;
+        Receiver = receiver;
+        Purpose = purpose;
+        NeededOn = neededOn;
+        Status = StockRequestStatus.Pending;
+        ReviewedById = null;
+        ReviewedAt = null;
+        RejectionReason = null;
+        Version++;
+    }
+
     public void Complete()
     {
         Status = StockRequestStatus.Completed;

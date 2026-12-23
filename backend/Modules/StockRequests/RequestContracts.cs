@@ -10,7 +10,16 @@ public record CreateStockRequestRequest(
     string? Purpose,
     DateOnly NeededOn,
     List<CreateStockRequestLineDto?>? Lines,
-    Guid? ClientRequestId);
+    Guid? ClientRequestId,
+    long? RequesterId = null);
+
+public record ResubmitStockRequestRequest(
+    string? Department,
+    string? Receiver,
+    string? Purpose,
+    DateOnly NeededOn,
+    List<CreateStockRequestLineDto?>? Lines,
+    long? RequesterId = null);
 
 public record RejectStockRequestRequest(string? Reason);
 

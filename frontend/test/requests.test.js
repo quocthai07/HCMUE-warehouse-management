@@ -7,6 +7,8 @@ import {
   listInventory,
   listRequests,
   rejectRequest,
+  requestRequestInfo,
+  resubmitRequest,
 } from '../src/features/requests/requestApi.js'
 import {
   documentId,
@@ -96,6 +98,8 @@ test('Năm API BM02 và tồn kho gửi đúng đường dẫn, Bearer, JSON và
   await createRequest(createBody)
   await approveRequest(2, 1)
   await rejectRequest('DX-0002', 'Chưa có căn cứ phê duyệt đề xuất.', 2)
+  await requestRequestInfo('DX-0002', 'Cần bổ sung kế hoạch sự kiện.', 1)
+  await resubmitRequest(2, createBody, 2)
   assert.deepEqual((await listInventory()).map(item => item.sku), ['LY-SU'])
 
   assert.deepEqual(calls, [
@@ -104,6 +108,8 @@ test('Năm API BM02 và tồn kho gửi đúng đường dẫn, Bearer, JSON và
     ['/api/requests', 'POST', createBody, undefined],
     ['/api/requests/2/approve', 'POST', null, '"1"'],
     ['/api/requests/2/reject', 'POST', { reason: 'Chưa có căn cứ phê duyệt đề xuất.' }, '"2"'],
+    ['/api/requests/2/request-info', 'POST', { reason: 'Cần bổ sung kế hoạch sự kiện.' }, '"1"'],
+    ['/api/requests/2/resubmit', 'POST', createBody, '"2"'],
     ['/api/inventory', 'GET', null, undefined],
   ])
 

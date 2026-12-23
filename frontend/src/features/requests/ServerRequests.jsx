@@ -22,7 +22,6 @@ export default function ServerRequests({ role, username, mode, navigate, onOpenI
   const clerk = role === 'CLERK'
   const requester = role === 'REQUESTER'
   const sentId = requester ? /^sent-([1-9]\d{0,17})$/.exec(mode ?? '')?.[1] : null
-  // Thủ kho "lập hộ" chỉ có giao diện: API chỉ nhận đề nghị do chính người yêu cầu gửi.
   const creating = mode === 'new' && (role === 'REQUESTER' || clerk)
   const selectedId =
     /^[1-9]\d{0,18}$/.test(mode ?? '') && BigInt(mode) <= 9223372036854775807n
@@ -94,6 +93,11 @@ export default function ServerRequests({ role, username, mode, navigate, onOpenI
           onCreate={() => goTo('new')}
           onCreateIssue={onCreateIssue}
           onOpenIssue={onOpenIssue}
+          onRefresh={() => setReload(v => v + 1)}
+          onResubmitted={updated => {
+            notify(`Đã cập nhật và gửi lại đề nghị ${updated.code}.`)
+            setReload(v => v + 1)
+          }}
         />
       ) : selectedId ? (
         <StockRequestDetail

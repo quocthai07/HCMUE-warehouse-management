@@ -17,10 +17,10 @@ public static class RequestEndpoints
         api.MapPost("/requests",
                 async (CreateStockRequestRequest body, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
                 {
-                    var created = await service.CreateAsync(body, user.ActorId(), ct);
+                    var created = await service.CreateAsync(body, user.ActorId(), user.ActorRole(), ct);
                     return Results.Created($"/api/requests/{created.Id}", created);
                 })
-            .RequireAuthorization(p => p.RequireRole("REQUESTER"));
+            .RequireAuthorization(p => p.RequireRole("REQUESTER", "CLERK"));
 
         api.MapGet("/requests/{requestId:long}",
                 async (long requestId, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
@@ -38,6 +38,16 @@ public static class RequestEndpoints
                 async (long requestId, RejectStockRequestRequest body, [FromHeader(Name = "If-Match")] string? ifMatch, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
                     Results.Ok(await service.RejectAsync(requestId, body, ifMatch, user.ActorId(), ct)))
             .RequireAuthorization(p => p.RequireRole("MANAGER"));
+
+        api.MapPost("/requests/{requestId:long}/request-info",
+                async (long requestId, RejectStockRequestRequest body, [FromHeader(Name = "If-Match")] string? ifMatch, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
+                    Results.Ok(await service.RequestInfoAsync(requestId, body, ifMatch, user.ActorId(), ct)))
+            .RequireAuthorization(p => p.RequireRole("MANAGER"));
+
+        api.MapPost("/requests/{requestId:long}/resubmit",
+                async (long requestId, ResubmitStockRequestRequest body, [FromHeader(Name = "If-Match")] string? ifMatch, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
+                    Results.Ok(await service.ResubmitAsync(requestId, body, ifMatch, user.ActorId(), user.ActorRole(), ct)))
+            .RequireAuthorization(p => p.RequireRole("REQUESTER", "CLERK"));
 
         return api;
     }
