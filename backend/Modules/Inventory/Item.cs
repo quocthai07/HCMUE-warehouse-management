@@ -14,6 +14,9 @@ public class Item
     public int MinimumStock { get; set; }
     public bool IsActive { get; set; } = true;
 
+    /// <summary>Tăng mỗi lần đổi tồn hoặc giữ, để kiểm kê biết số sổ đã cũ.</summary>
+    public long StockVersion { get; set; }
+
     public int Available() => OnHand - Reserved;
 
     public bool IsLowStock() => OnHand <= MinimumStock;

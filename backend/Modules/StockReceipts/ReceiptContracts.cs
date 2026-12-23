@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using WarehouseManagement.Common;
 using WarehouseManagement.Modules.StockIssues;
 
 namespace WarehouseManagement.Modules.StockReceipts;
@@ -14,7 +15,8 @@ public record CreateStockReceiptRequest(
     string? DiscrepancyReason,
     string? IsolationArea,
     string? Notes,
-    List<CreateStockReceiptLineDto?>? Lines);
+    List<CreateStockReceiptLineDto?>? Lines,
+    Guid? ClientRequestId);
 
 public record RejectStockReceiptRequest(string? Reason);
 
@@ -47,6 +49,7 @@ public record StockReceiptDto(
     long Id,
     string Code,
     string Status,
+    long Version,
     long? SupplierId,
     string SupplierName,
     string? DeliveredBy,
@@ -61,4 +64,4 @@ public record StockReceiptDto(
     DateTimeOffset? ReviewedAt,
     string? RejectionReason,
     List<StockReceiptLineDto> Lines,
-    List<StockReceiptReconciliationDto> Reconciliations);
+    List<StockReceiptReconciliationDto> Reconciliations) : IVersioned;

@@ -45,7 +45,7 @@ h3 { font-size: 1.04rem; line-height: 1.35; }
 .sidebar {
   position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column;
   overflow: auto; background: var(--primary); color: white; padding: 0 16px;
-  scrollbar-width: thin; scrollbar-color: #ffffff4d transparent;
+  scrollbar-width: none; 
 }
 .brand { display: flex; gap: 11px; margin: 30px 0 8px 10px; align-items: center; font-size: 1.44rem; line-height: 1.1; letter-spacing: -.035em; font-weight: 700; }
 .brand small { display: block; font-weight: 400; letter-spacing: .002em; font-size: .8125rem; color: #d3eaf8; margin-top: 6px; }
@@ -61,8 +61,21 @@ h3 { font-size: 1.04rem; line-height: 1.35; }
 .nav-active[href="#dashboard"] > svg { fill: currentColor; }
 .nav-count { margin-left: auto; color: var(--primary); background: #d6eeff; min-width: 24px; border-radius: 20px; text-align: center; font-size: .8rem; padding: 2px 6px; }
 .sidebar :focus-visible { outline-color: white; outline-offset: -2px; }
-/* Ảnh trường co lại trước khi menu dài (quản lý kho) phải cuộn; thanh cuộn làm menu hẹp đi. */
-.campus { flex: 0 1 auto; min-height: 0; aspect-ratio: 964/400; background: var(--primary) url('/warehouse/campus.webp') right bottom / 199.17% auto no-repeat; margin: auto -16px 0; }
+.campus { flex: none; aspect-ratio: 964/400; background: var(--primary) url('/warehouse/campus.webp') right bottom / 199.17% auto no-repeat; margin: auto -16px 0; }
+
+.sidebar .campus { flex-shrink: 1; min-height: 64px; background-size: auto 270%; }
+@media (max-height: 820px) {
+  .brand { margin-top: 16px; }
+  .sidebar nav { margin: 10px 0; }
+  .nav-group + .nav-group { margin-top: 8px; padding-top: 8px; }
+  .sidebar .nav-link { min-height: 36px; padding-block: 4px; }
+  .sidebar .nav-link + .nav-link { margin-top: 2px; }
+}
+@media (max-height: 660px) {
+  .brand { margin-top: 10px; margin-bottom: 4px; }
+  .nav-group-title { margin-bottom: 4px; }
+  .sidebar .nav-link { min-height: 30px; padding-block: 2px; }
+}
 .sidebar-foot { margin: 0 -16px; padding: 8px 16px max(10px,env(safe-area-inset-bottom)); background: #0a3d64; }
 .workspace { min-width: 0; }
 .topbar {

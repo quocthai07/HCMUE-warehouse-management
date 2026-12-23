@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRequest, listInventory } from './requestApi.js'
 import { lineProblems, vietnamToday } from './requestFormat.js'
+import { newRequestKey } from '../../api.js'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import RequestError from './RequestError.jsx'
@@ -29,6 +30,7 @@ export default function CreateStockRequestForm({
   const [purpose, setPurpose] = useState('')
   const [neededOn, setNeededOn] = useState(today)
   const [lines, setLines] = useState([blankLine()])
+  const [clientRequestId] = useState(newRequestKey)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
 
@@ -149,6 +151,7 @@ export default function CreateStockRequestForm({
     setBusy(true)
     try {
       const created = await submit({
+        clientRequestId,
         department: trimmedDepartment,
         receiver: trimmedReceiver,
         purpose: trimmedPurpose,

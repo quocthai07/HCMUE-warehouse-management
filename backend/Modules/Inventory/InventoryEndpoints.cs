@@ -7,9 +7,9 @@ public static class InventoryEndpoints
 {
     public static void MapInventoryEndpoints(this RouteGroupBuilder api)
     {
-        api.MapGet("/inventory", (string? query, long? categoryId, string? status, bool? isActive, ClaimsPrincipal user,
-                StockService stock, CancellationToken ct) =>
-            stock.SearchAsync(query, categoryId, status, isActive, user.IsInRole("REQUESTER"), ct));
+        api.MapGet("/inventory", (string? query, long? categoryId, string? status, bool? isActive, [AsParameters] Paging paging,
+                ClaimsPrincipal user, StockService stock, CancellationToken ct) =>
+            stock.SearchAsync(query, categoryId, status, isActive, user.IsInRole("REQUESTER"), paging, ct));
         api.MapGet("/categories", (ItemService items, CancellationToken ct) => items.ListCategoriesAsync(ct));
 
         var categories = api.MapGroup("/categories").RequireAuthorization(p => p.RequireRole("CLERK", "MANAGER"));

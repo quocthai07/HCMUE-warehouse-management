@@ -1,19 +1,40 @@
+import { request } from './api.js'
+
 const STAFF = ['CLERK', 'MANAGER']
 
-// Thông báo theo vai trò: việc đang chờ mình xử lý, hoặc tiến độ đề xuất của chính mình.
-export function pickAlerts({ items, requests }, role, userId) {
+export const DOCUMENTS = {
+  STOCK_REQUEST: { page: 'requests', prefix: 'DX', label: 'Đề nghị' },
+  STOCK_ISSUE: { page: 'issues', prefix: 'PX', label: 'Phiếu xuất' },
+  STOCK_RECEIPT: { page: 'receipts', prefix: 'PN', label: 'Phiếu nhập' },
+}
+export const documentCode = (type, id) => `${DOCUMENTS[type].prefix}-${String(id).padStart(4, '0')}`
+
+const EVENTS = {
+  CREATE: 'vừa được lập', APPROVE: 'đã được duyệt', REJECT: 'bị từ chối', REQUEST_INFO: 'cần bổ sung', RESUBMIT: 'đã được gửi lại', COMPLETE: 'đã hoàn tất',
+}
+
+export async function listNotifications(signal) {
+  const data = await request('/notifications?page=1&pageSize=50', { signal })
+  if (!Array.isArray(data?.items)) throw new Error('Phản hồi thông báo không đúng định dạng.')
+  return data.items
+}
+
+// Thông báo theo vai trò: máy chủ đã lọc việc trên phiếu theo quyền đọc; tồn thấp chỉ dành cho thủ kho và quản lý.
+export function pickAlerts({ items, notifications }, role) {
   return {
     items: STAFF.includes(role) ? items.filter(item => item.isLowStock) : [],
-    requests: requests.filter(request =>
-      (role === 'MANAGER' && request.status === 'PENDING')
-      || (role === 'CLERK' && request.status === 'APPROVED' && request.issueId == null)
-      || (role === 'REQUESTER' && request.requesterId === userId)),
+    notifications: notifications.filter(entry => Object.hasOwn(DOCUMENTS, entry.entityType)),
   }
 }
 
-// Khóa gồm cả trạng thái: đề xuất đã xem vẫn báo lại khi được duyệt / từ chối / hoàn tất.
-export const alertKeys = ({ items, requests }) => [
-  ...requests.map(request => `${request.code}:${request.status}`),
+export function notificationText({ entityType, entityId, action, reason }) {
+  const { page, label } = DOCUMENTS[entityType]
+  const code = documentCode(entityType, entityId)
+  return { page, mode: String(entityId), code, title: `${label} ${code} ${EVENTS[action] ?? 'có cập nhật'}`, reason }
+}
+
+export const alertKeys = ({ items, notifications }) => [
+  ...notifications.map(entry => 'event-' + entry.id),
   ...items.map(item => `sku-${item.sku}`),
 ]
 

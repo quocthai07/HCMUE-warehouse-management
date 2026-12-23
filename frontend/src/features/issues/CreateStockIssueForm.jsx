@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { newRequestKey } from '../../api.js'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import { formatTime, vietnamToday } from '../requests/requestFormat.js'
@@ -11,6 +12,7 @@ import './issues.css'
 // choices: các đề nghị đã duyệt chưa có phiếu xuất; onPick(id) đổi đề nghị gốc. issue: phiếu chờ bổ sung đang sửa.
 export default function CreateStockIssueForm({ request, issue, choices = [], onPick, submit = createIssue, onCreated, onCancel }) {
   const [prepared, setPrepared] = useState(() => (request?.lines ?? []).map(line => String(line.quantity)))
+  const [clientRequestId] = useState(newRequestKey)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const lines = request?.lines ?? []
@@ -26,6 +28,7 @@ export default function CreateStockIssueForm({ request, issue, choices = [], onP
     setError(null)
     try {
       onCreated?.(await submit(request.id, {
+        clientRequestId,
         preparedInFull: true,
         lines: lines.map((line, i) => ({ sku: line.sku, preparedQuantity: Number(prepared[i]) })),
       }))

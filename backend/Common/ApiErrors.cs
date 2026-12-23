@@ -2,7 +2,7 @@ namespace WarehouseManagement.Common;
 
 public class ApiException(int status, string title, string? code = null, object? items = null) : Exception(title)
 {
-    public string? Code { get; } = code;
+    public string? Code { get; } = code ?? (status == 400 ? ErrorCodes.ValidationError : null);
     public object? Items { get; } = items;
 
     public IResult ToProblem()
@@ -21,7 +21,10 @@ public static class ApiErrors
     {
         try
         {
-            return await next(context);
+            var result = await next(context);
+            var value = result is IValueHttpResult wrapped ? wrapped.Value : result;
+            if (value is IVersioned document) context.HttpContext.Response.Headers.ETag = Documents.ETagOf(document);
+            return result;
         }
         catch (ApiException error)
         {

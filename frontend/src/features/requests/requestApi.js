@@ -50,13 +50,13 @@ export const getRequest = async (requestId, signal) =>
 export const createRequest = body =>
   request('/requests', { method: 'POST', body }, isValidRequest)
 
-export const approveRequest = async requestId =>
-  request(requestPath(requestId) + '/approve', { method: 'POST' }, isValidRequest)
+export const approveRequest = async (requestId, version) =>
+  request(requestPath(requestId) + '/approve', { method: 'POST', version }, isValidRequest)
 
-export const rejectRequest = async (requestId, reason) =>
+export const rejectRequest = async (requestId, reason, version) =>
   request(
     requestPath(requestId) + '/reject',
-    { method: 'POST', body: { reason } },
+    { method: 'POST', body: { reason }, version },
     isValidRequest
   )
 

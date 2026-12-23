@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Mvc;
 using WarehouseManagement.Common;
 
 namespace WarehouseManagement.Modules.StockRequests;
@@ -9,8 +10,8 @@ public static class RequestEndpoints
     public static IEndpointRouteBuilder MapRequestEndpoints(this IEndpointRouteBuilder api)
     {
         api.MapGet("/requests",
-                async (ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
-                    Results.Ok(await service.ListAsync(user.ActorId(), user.ActorRole(), ct)))
+                async ([AsParameters] Paging paging, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
+                    Results.Ok(await service.ListAsync(user.ActorId(), user.ActorRole(), paging, ct)))
             .RequireAuthorization(p => p.RequireRole("REQUESTER", "CLERK", "MANAGER"));
 
         api.MapPost("/requests",
@@ -29,13 +30,13 @@ public static class RequestEndpoints
             .RequireAuthorization(p => p.RequireRole("REQUESTER", "CLERK", "MANAGER"));
 
         api.MapPost("/requests/{requestId:long}/approve",
-                async (long requestId, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
-                    Results.Ok(await service.ApproveAsync(requestId, user.ActorId(), ct)))
+                async (long requestId, [FromHeader(Name = "If-Match")] string? ifMatch, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
+                    Results.Ok(await service.ApproveAsync(requestId, ifMatch, user.ActorId(), ct)))
             .RequireAuthorization(p => p.RequireRole("MANAGER"));
 
         api.MapPost("/requests/{requestId:long}/reject",
-                async (long requestId, RejectStockRequestRequest body, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
-                    Results.Ok(await service.RejectAsync(requestId, body, user.ActorId(), ct)))
+                async (long requestId, RejectStockRequestRequest body, [FromHeader(Name = "If-Match")] string? ifMatch, ClaimsPrincipal user, StockRequestService service, CancellationToken ct) =>
+                    Results.Ok(await service.RejectAsync(requestId, body, ifMatch, user.ActorId(), ct)))
             .RequireAuthorization(p => p.RequireRole("MANAGER"));
 
         return api;

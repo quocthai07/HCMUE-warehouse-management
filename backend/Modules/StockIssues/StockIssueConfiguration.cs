@@ -37,8 +37,12 @@ public class StockIssueConfiguration : IEntityTypeConfiguration<StockIssue>
         builder.Property(x => x.HandedOverById).HasColumnName("handed_over_by_id");
         builder.Property(x => x.CompletedAt).HasColumnName("completed_at");
         builder.Property(x => x.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(250);
+        builder.Property(x => x.Version).HasColumnName("version").HasDefaultValue(1L);
+        builder.Property(x => x.ClientRequestId).HasColumnName("client_request_id");
 
         builder.HasIndex(x => x.RequestId).IsUnique();
+        builder.HasIndex(x => new { x.CreatedById, x.ClientRequestId }).IsUnique();
+        builder.HasIndex(x => new { x.Status, x.CreatedAt });
         builder.HasOne(x => x.Request).WithOne()
             .HasForeignKey<StockIssue>(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
 

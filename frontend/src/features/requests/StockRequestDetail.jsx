@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isStale } from '../../api.js'
 import { approveRequest, getRequest, rejectRequest } from './requestApi.js'
 import {
   REQUEST_STATUS_LABELS,
@@ -87,13 +88,13 @@ export default function StockRequestDetail({
     setError(null)
     setStatusMessage('')
     try {
-      const updated = await onApprove(requestId)
+      const updated = await onApprove(requestId, request.version)
       setRequest(updated)
       setRejecting(false)
       setStatusMessage(`Đã phê duyệt đề xuất ${updated.code} và giữ chỗ toàn phiếu.`)
       onUpdated?.(updated)
     } catch (err) {
-      if (err?.code === 'INVALID_STATE') {
+      if (isStale(err)) {
         await handleInvalidState(err)
       } else {
         // Giữ nguyên giao diện và hiển thị chi tiết SKU khi thiếu tồn (INSUFFICIENT_STOCK).
@@ -116,14 +117,14 @@ export default function StockRequestDetail({
     setError(null)
     setStatusMessage('')
     try {
-      const updated = await onReject(requestId, trimmed)
+      const updated = await onReject(requestId, trimmed, request.version)
       setRequest(updated)
       setRejecting(false)
       setReason('')
       setStatusMessage(`Đã từ chối đề xuất ${updated.code}. Tồn kho được giữ nguyên.`)
       onUpdated?.(updated)
     } catch (err) {
-      if (err?.code === 'INVALID_STATE') {
+      if (isStale(err)) {
         await handleInvalidState(err)
       } else {
         setError(err)

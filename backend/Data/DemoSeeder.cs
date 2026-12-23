@@ -1,6 +1,7 @@
 using System.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using WarehouseManagement.Common;
 using WarehouseManagement.Modules.Auth;
 using WarehouseManagement.Modules.Inventory;
 using WarehouseManagement.Modules.StockRequests;
@@ -34,9 +35,11 @@ public sealed class DemoSeeder(WarehouseDbContext db, StockService stock, Passwo
 
         var mug = new Item { Sku = "LY-SU", Name = "Ly sứ HCMUE", Category = new Category { Name = "Đồ uống" },
             Unit = "Cái", OnHand = 10, MinimumStock = 3 };
-        db.AddRange(mug,
-            new Item { Sku = "SO-TAY", Name = "Sổ tay HCMUE", Category = new Category { Name = "Văn phòng phẩm" },
-                Unit = "Quyển", OnHand = 5, MinimumStock = 1 });
+        var notebook = new Item { Sku = "SO-TAY", Name = "Sổ tay HCMUE", Category = new Category { Name = "Văn phòng phẩm" },
+            Unit = "Quyển", OnHand = 5, MinimumStock = 1 };
+        db.AddRange(mug, notebook);
+        await db.SaveChangesAsync();
+        stock.OpenLedger(manager.Id, [mug, notebook]);
         await db.SaveChangesAsync();
 
         StockRequest? fixture = null;
@@ -52,11 +55,14 @@ public sealed class DemoSeeder(WarehouseDbContext db, StockService stock, Passwo
                 Receiver = "Nguyễn Minh Anh",
                 CreatedAt = now,
                 NeededOn = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(now, "Asia/Ho_Chi_Minh").Date).AddDays(1),
-                Lines = [new() { Sku = "LY-SU", Quantity = 7, AvailableAtCreation = mug.Available() }],
+                Lines = [new() { Sku = "LY-SU", ItemName = mug.Name, Unit = mug.Unit, Quantity = 7, AvailableAtCreation = mug.Available() }],
             };
-            await stock.ReserveAsync(fixture.Lines.ToDictionary(l => l.Sku, l => l.Quantity), CancellationToken.None);
-            fixture.Approve(manager.Id, now);
             db.Add(fixture);
+            await db.SaveChangesAsync(); // sổ biến động cần mã phiếu
+            var approval = AuditEvent.For("STOCK_REQUEST", fixture.Id, "APPROVE", manager.Id, StockRequestStatus.Pending, StockRequestStatus.Approved);
+            db.Add(approval);
+            await stock.ReserveAsync(approval, fixture.Lines.ToDictionary(l => l.Sku, l => l.Quantity), CancellationToken.None);
+            fixture.Approve(manager.Id, now);
             await db.SaveChangesAsync();
         }
         await tx.CommitAsync();

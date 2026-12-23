@@ -5,19 +5,23 @@ using WarehouseManagement.Modules.StockRequests;
 
 namespace WarehouseManagement.Modules.Inventory;
 
+/// <summary>Số cộng thêm (âm là trừ) cho tồn thực tế, giữ chỗ và hàng lỗi của một SKU.</summary>
+public record StockChange(string Sku, int Quantity, int Reserved, int Damaged = 0);
+
 public sealed class StockService(WarehouseDbContext db)
 {
     public Task<List<StockDto>> ReadStockAsync(CancellationToken ct) => ReadStockAsync(db.Set<Item>(), ct);
 
-    public Task<List<StockDto>> ReadStockAsync(IQueryable<Item> items, CancellationToken ct) =>
+    public Task<List<StockDto>> ReadStockAsync(IQueryable<Item> items, CancellationToken ct) => ToStock(items).ToListAsync(ct);
+
+    static IQueryable<StockDto> ToStock(IQueryable<Item> items) =>
         items.OrderBy(i => i.Sku)
             .Select(i => new StockDto(i.Sku, i.Name, i.Category.Name, i.Unit, i.OnHand, i.Reserved,
                 i.OnHand - i.Reserved, i.MinimumStock, i.OnHand <= i.MinimumStock,
-                i.CategoryId, i.Specification, i.Damaged, i.IsActive))
-            .ToListAsync(ct);
+                i.CategoryId, i.Specification, i.Damaged, i.IsActive));
 
-    public async Task<List<StockDto>> SearchAsync(string? query, long? categoryId, string? status, bool? isActive,
-        bool requester, CancellationToken ct)
+    public Task<object> SearchAsync(string? query, long? categoryId, string? status, bool? isActive,
+        bool requester, Paging paging, CancellationToken ct)
     {
         if (status is not (null or "low" or "normal"))
             throw new ApiException(400, "Tình trạng tồn chỉ nhận low hoặc normal.");
@@ -36,8 +40,7 @@ public sealed class StockService(WarehouseDbContext db)
         if (requester) items = items.Where(i => i.IsActive);
         if (isActive is not null) items = items.Where(i => i.IsActive == isActive);
 
-        var stock = await ReadStockAsync(items, ct);
-        return requester ? stock.Select(s => s with { IsLowStock = false }).ToList() : stock;
+        return paging.ReadOrAllAsync(ToStock(items), s => requester ? s with { IsLowStock = false } : s, ct);
     }
 
     public Task<Dictionary<string, Item>> LockItemsAsync(IEnumerable<string> skus, CancellationToken ct)
@@ -49,24 +52,59 @@ public sealed class StockService(WarehouseDbContext db)
             .AsNoTracking().ToDictionaryAsync(i => i.Sku, ct);
     }
 
-    public async Task ReserveAsync(IReadOnlyDictionary<string, int> quantities, CancellationToken ct)
+    /// <summary>
+    /// Đường duy nhất đổi số dư: cập nhật tồn, tăng stock_version và ghi sổ trong giao dịch của bên gọi, nơi các SKU đã bị khóa.
+    /// <paramref name="source"/> là sự kiện nhật ký của chứng từ, cho biết nguồn, người ghi và thời điểm ghi sổ.
+    /// </summary>
+    public async Task MoveAsync(AuditEvent source, string kind, IEnumerable<StockChange> changes, CancellationToken ct)
+    {
+        foreach (var (sku, quantity, reserved, damaged) in changes)
+        {
+            var moved = quantity != 0 || reserved != 0;
+            await db.Set<Item>().Where(i => i.Sku == sku).ExecuteUpdateAsync(update => update
+                .SetProperty(i => i.OnHand, i => i.OnHand + quantity)
+                .SetProperty(i => i.Reserved, i => i.Reserved + reserved)
+                .SetProperty(i => i.Damaged, i => i.Damaged + damaged)
+                .SetProperty(i => i.StockVersion, i => i.StockVersion + (moved ? 1 : 0)), ct);
+            if (moved) Post(source, kind, sku, quantity, reserved);
+        }
+    }
+
+    /// <summary>Mốc mở sổ của CSDL mới. CSDL đã có dữ liệu được migration AddStockMovements ghi mốc này.</summary>
+    public void OpenLedger(long actorId, IEnumerable<Item> items)
+    {
+        var opening = AuditEvent.For("OPENING", 1, StockMovementKind.Opening, actorId, null, null, "Số mở sổ");
+        db.Add(opening);
+        foreach (var item in items.Where(i => i.OnHand > 0))
+            Post(opening, StockMovementKind.Opening, item.Sku, item.OnHand, item.Reserved);
+    }
+
+    void Post(AuditEvent source, string kind, string sku, int quantity, int reserved) => db.Add(new StockMovement
+    {
+        AuditEvent = source,
+        SourceType = source.EntityType,
+        SourceId = long.Parse(source.EntityKey),
+        Sku = sku,
+        Kind = kind,
+        QuantityDelta = quantity,
+        ReservedDelta = reserved,
+        PostedAt = source.OccurredAt,
+        ActorId = source.ActorId,
+    });
+
+    public async Task ReserveAsync(AuditEvent source, IReadOnlyDictionary<string, int> quantities, CancellationToken ct)
     {
         await CheckStockAsync(quantities, useReservation: false, ct);
-        foreach (var (sku, quantity) in quantities)
-            await db.Set<Item>().Where(i => i.Sku == sku)
-                .ExecuteUpdateAsync(update => update.SetProperty(i => i.Reserved, i => i.Reserved + quantity), ct);
+        await MoveAsync(source, StockMovementKind.Reserve, quantities.Select(q => new StockChange(q.Key, 0, q.Value)), ct);
     }
 
     public Task CheckReservedAsync(IReadOnlyDictionary<string, int> quantities, CancellationToken ct) =>
         CheckStockAsync(quantities, useReservation: true, ct);
 
-    public async Task IssueReservedAsync(IReadOnlyDictionary<string, int> quantities, CancellationToken ct)
+    public async Task IssueReservedAsync(AuditEvent source, IReadOnlyDictionary<string, int> quantities, CancellationToken ct)
     {
         await CheckReservedAsync(quantities, ct);
-        foreach (var (sku, quantity) in quantities)
-            await db.Set<Item>().Where(i => i.Sku == sku).ExecuteUpdateAsync(update => update
-                .SetProperty(i => i.OnHand, i => i.OnHand - quantity)
-                .SetProperty(i => i.Reserved, i => i.Reserved - quantity), ct);
+        await MoveAsync(source, StockMovementKind.Issue, quantities.Select(q => new StockChange(q.Key, -q.Value, -q.Value)), ct);
     }
 
     async Task CheckStockAsync(IReadOnlyDictionary<string, int> quantities, bool useReservation, CancellationToken ct)

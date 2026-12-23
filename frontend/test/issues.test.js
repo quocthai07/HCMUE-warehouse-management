@@ -83,7 +83,7 @@ test('Bốn API gửi đúng đường dẫn, Bearer và JSON, giữ chi tiết 
   })
   const calls = []
   const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
-    calls.push([url, options.method ?? 'GET', options.body ? JSON.parse(options.body) : null])
+    calls.push([url, options.method ?? 'GET', options.body ? JSON.parse(options.body) : null, options.headers['If-Match']])
     assert.equal(options.headers.Authorization, 'Bearer test-token')
     return Response.json({ id: 4, code: 'PX-0004', status: 'PENDING', lines: [] })
   })
@@ -91,18 +91,18 @@ test('Bốn API gửi đúng đường dẫn, Bearer và JSON, giữ chi tiết 
   const completed = { deliveredInFull: true, signedReceipt: true, conditionNote: 'Tốt', leftAt: '2026-12-14T12:30:00+07:00', notes: null, lines: [{ sku: 'LY', issuedQuantity: 5 }] }
   await createIssue('DX-0003', prepared)
   await getIssue('PX-0004')
-  await approveIssue(4)
-  await completeIssue(4, completed)
+  await approveIssue(4, 1)
+  await completeIssue(4, completed, 2)
   assert.deepEqual(calls, [
-    ['/api/requests/3/issues', 'POST', prepared],
-    ['/api/issues/4', 'GET', null],
-    ['/api/issues/4/approve', 'POST', null],
-    ['/api/issues/4/complete', 'POST', completed],
+    ['/api/requests/3/issues', 'POST', prepared, undefined],
+    ['/api/issues/4', 'GET', null, undefined],
+    ['/api/issues/4/approve', 'POST', null, '"1"'],
+    ['/api/issues/4/complete', 'POST', completed, '"2"'],
   ])
   fetch.mock.mockImplementation(async () => Response.json({
     title: 'Thiếu hàng', code: 'INSUFFICIENT_STOCK', items: [{ sku: 'LY', requested: 5, available: 2 }],
   }, { status: 409 }))
-  await assert.rejects(approveIssue(4), err => err.status === 409 && err.code === 'INSUFFICIENT_STOCK' && lineErrors(err).LY === 'Cần 5, còn 2')
+  await assert.rejects(approveIssue(4, 1), err => err.status === 409 && err.code === 'INSUFFICIENT_STOCK' && lineErrors(err).LY === 'Cần 5, còn 2')
   fetch.mock.mockImplementation(async () => new Response('<html></html>'))
   await assert.rejects(getIssue(4), /định dạng/)
 })

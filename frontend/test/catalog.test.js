@@ -45,7 +45,7 @@ test('Gọi đúng API mặt hàng và phiếu nhập, gửi kèm lý do', async
   })
   const calls = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {
-    calls.push([url, options.method ?? 'GET', JSON.parse(options.body ?? '{}').reason])
+    calls.push([url, options.method ?? 'GET', JSON.parse(options.body ?? '{}').reason, options.headers['If-Match']])
     return Response.json(url.includes('/receipts') ? receipt : item)
   })
   await createItem(item)
@@ -53,15 +53,15 @@ test('Gọi đúng API mặt hàng và phiếu nhập, gửi kèm lý do', async
   await deactivateItem('BINH-NUOC', 'Hết mẫu')
   await reactivateItem('BINH-NUOC', 'Có mẫu mới')
   await createReceipt({ lines: [] })
-  await approveReceipt('PN-0003')
-  await rejectReceipt(3, 'Sai chứng từ')
+  await approveReceipt('PN-0003', 1)
+  await rejectReceipt(3, 'Sai chứng từ', 2)
   assert.deepEqual(calls, [
-    ['/api/items', 'POST', undefined],
-    ['/api/items/BINH%20NUOC', 'PUT', undefined],
-    ['/api/items/BINH-NUOC/deactivate', 'POST', 'Hết mẫu'],
-    ['/api/items/BINH-NUOC/reactivate', 'POST', 'Có mẫu mới'],
-    ['/api/receipts', 'POST', undefined],
-    ['/api/receipts/3/approve', 'POST', undefined],
-    ['/api/receipts/3/reject', 'POST', 'Sai chứng từ'],
+    ['/api/items', 'POST', undefined, undefined],
+    ['/api/items/BINH%20NUOC', 'PUT', undefined, undefined],
+    ['/api/items/BINH-NUOC/deactivate', 'POST', 'Hết mẫu', undefined],
+    ['/api/items/BINH-NUOC/reactivate', 'POST', 'Có mẫu mới', undefined],
+    ['/api/receipts', 'POST', undefined, undefined],
+    ['/api/receipts/3/approve', 'POST', undefined, '"1"'],
+    ['/api/receipts/3/reject', 'POST', 'Sai chứng từ', '"2"'],
   ])
 })

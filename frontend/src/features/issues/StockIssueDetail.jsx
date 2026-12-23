@@ -64,13 +64,13 @@ export default function StockIssueDetail({ issueId, role, onBack }) {
 
   if (role === 'CLERK' && issue.status === 'READY') {
     return <HandoverForm issue={issue} busy={busy} error={error} errors={lineErrors(error)} onBack={onBack}
-      onSubmit={body => run(() => completeIssue(issueId, body))} />
+      onSubmit={body => run(() => completeIssue(issueId, body, issue.version))} />
   }
 
   if (editing) {
     const request = { id: issue.id, code: issue.requestCode, receiver: issue.receiver, department: issue.department,
       lines: issue.lines.map(line => ({ sku: line.sku, name: line.name, quantity: line.approvedQuantity })) }
-    return <CreateStockIssueForm request={request} issue={issue} submit={(_, body) => resubmitIssue(issueId, body)}
+    return <CreateStockIssueForm request={request} issue={issue} submit={(_, body) => resubmitIssue(issueId, body, issue.version)}
       onCancel={() => setEditing(false)} onCreated={next => { setIssue(next); setEditing(false) }} />
   }
 
@@ -120,14 +120,14 @@ export default function StockIssueDetail({ issueId, role, onBack }) {
           Đã đối chiếu đề nghị gốc và lượng hàng giữ chỗ.</label>
         <button className="btn btn-secondary" disabled={busy} onClick={() => setDeciding(deciding === 'info' ? null : 'info')}>Trả bổ sung</button>
         <button className="btn btn-secondary" disabled={busy} onClick={() => setDeciding(deciding === 'reject' ? null : 'reject')}>Từ chối</button>
-        <button className="btn btn-primary" disabled={busy || !checked} onClick={() => run(() => approveIssue(issueId))}>
+        <button className="btn btn-primary" disabled={busy || !checked} onClick={() => run(() => approveIssue(issueId, issue.version))}>
           {busy ? 'Đang duyệt…' : 'Duyệt phiếu xuất'}
         </button>
       </div>}
       {deciding && <form className="issue-actions" onSubmit={event => {
         event.preventDefault()
         if (!reason.trim()) return
-        run(() => (deciding === 'reject' ? rejectIssue : requestIssueInfo)(issueId, reason.trim()))
+        run(() => (deciding === 'reject' ? rejectIssue : requestIssueInfo)(issueId, reason.trim(), issue.version))
       }}>
         <label className="field">{deciding === 'reject' ? 'Lý do từ chối *' : 'Nội dung cần bổ sung *'}
           <input value={reason} onChange={e => setReason(e.target.value)} maxLength={250} disabled={busy} required />
