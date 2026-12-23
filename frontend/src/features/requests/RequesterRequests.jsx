@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
-import { getRequest } from './requestApi.js'
+import { getRequest, resubmitRequest } from './requestApi.js'
 import { REQUEST_STATUS_LABELS, documentId, formatDate, formatTime, requestProgress } from './requestFormat.js'
+import CreateStockRequestForm from './CreateStockRequestForm.jsx'
 import RequestError from './RequestError.jsx'
 import './requests.css'
 
@@ -56,14 +57,41 @@ export function MyRequests({ requests, loading, error, onCreate, onOpen }) {
   </div>
 }
 
-// Người yêu cầu · 06 Chi tiết đề nghị và 09 Đề nghị bị từ chối.
-export function RequesterDetail({ request, onBack, onCreate }) {
+// Người yêu cầu · 06 Chi tiết đề nghị, Chờ bổ sung và 09 Đề nghị bị từ chối.
+export function RequesterDetail({ request, onBack, onCreate, onResubmitted, onReloadRequest }) {
+  const [editing, setEditing] = useState(false)
   const { approved, steps, lines } = requestProgress(request)
   const rejected = request.status === 'REJECTED'
+  const needsInfo = request.status === 'NEEDS_INFO'
+
+  if (editing && needsInfo) {
+    return (
+      <CreateStockRequestForm
+        initialRequest={request}
+        submit={body => resubmitRequest(request.id, body, request.version)}
+        onCancel={() => setEditing(false)}
+        onReloadLatest={() => {
+          setEditing(false)
+          onReloadRequest?.()
+        }}
+        onCreated={updated => {
+          setEditing(false)
+          onResubmitted?.(updated)
+        }}
+      />
+    )
+  }
+
   return <div className="document-page">
     <PageHeader title="Chi tiết đề nghị" note={'BM02 · ' + request.code}>
       <button className="btn btn-secondary" onClick={onBack}><Icon name="back" size={18} />Quay lại</button>
+      {needsInfo && <button className="btn btn-primary" onClick={() => setEditing(true)}>Sửa và gửi lại</button>}
     </PageHeader>
+    {needsInfo && request.rejectionReason && (
+      <div className="request-rejection-note" role="note">
+        <b>Yêu cầu bổ sung từ Quản lý kho:</b> {request.rejectionReason}
+      </div>
+    )}
     <section className="panel" aria-labelledby="detail-info-title">
       <div className="panel-heading"><h2 id="detail-info-title">Thông tin đề nghị</h2>{badge(request)}</div>
       <div className="form-grid">

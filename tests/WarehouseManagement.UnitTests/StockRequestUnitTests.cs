@@ -159,7 +159,85 @@ public class StockRequestUnitTests
         Assert.Equal(exact250, StockRequestService.ValidateRejectionReason($"  {exact250}  "));
     }
 
-    // --- T11, T14, T45: Chuyển trạng thái StockRequest, Version và ETag / If-Match ---
+    [Fact]
+    public void StockRequest_RequestInfoAndResubmit_TransitionsOnSameDocumentAndClearsReviewFields_T14_T31()
+    {
+        var request = new StockRequest
+        {
+            Id = 7,
+            RequesterId = 10,
+            CreatedById = 2,
+            Department = "Khoa Toán",
+            Receiver = "Cô Bình",
+            Purpose = "Cũ",
+            NeededOn = new DateOnly(2026, 12, 26),
+        };
+        var returnedAt = new DateTimeOffset(2026, 12, 24, 4, 0, 0, TimeSpan.Zero);
+
+        request.RequestInfo(actorId: 3, reason: "Bổ sung văn bản kế hoạch", returnedAt);
+        Assert.Equal(StockRequestStatus.NeedsInfo, request.Status);
+        Assert.Equal("Bổ sung văn bản kế hoạch", request.RejectionReason);
+        Assert.Equal(3, request.ReviewedById);
+        Assert.Equal(returnedAt, request.ReviewedAt);
+        Assert.Equal(2, request.Version);
+
+        request.Resubmit("Khoa Toán - Tin", "Cô Thanh Bình", "Hội nghị cấp trường", new DateOnly(2026, 12, 28));
+        Assert.Equal(7, request.Id);
+        Assert.Equal(10, request.RequesterId);
+        Assert.Equal(2, request.CreatedById);
+        Assert.Equal(StockRequestStatus.Pending, request.Status);
+        Assert.Null(request.RejectionReason);
+        Assert.Null(request.ReviewedById);
+        Assert.Null(request.ReviewedAt);
+        Assert.Equal("Khoa Toán - Tin", request.Department);
+        Assert.Equal("Cô Thanh Bình", request.Receiver);
+        Assert.Equal("Hội nghị cấp trường", request.Purpose);
+        Assert.Equal(new DateOnly(2026, 12, 28), request.NeededOn);
+        Assert.Equal(3, request.Version);
+    }
+
+    // --- T08 & T31 (D02): Lập hộ, chống mạo danh và phân quyền gửi lại bản sửa ---
+
+    [Fact]
+    public void ResolveRequesterForCreate_EnforcesSelfOrProxyAndBlocksImpersonation_T08()
+    {
+        // REQUESTER tự lập (không gửi hoặc gửi đúng ID mình) -> hợp lệ
+        Assert.Equal(10L, StockRequestService.ResolveRequesterForCreate(null, actorId: 10, role: "REQUESTER"));
+        Assert.Equal(10L, StockRequestService.ResolveRequesterForCreate(10, actorId: 10, role: "REQUESTER"));
+
+        // REQUESTER mạo danh tài khoản khác -> 403
+        Assert.Equal(403, StatusOf(Assert.Throws<ApiException>(() =>
+            StockRequestService.ResolveRequesterForCreate(99, actorId: 10, role: "REQUESTER"))));
+
+        // CLERK lập hộ bắt buộc truyền requesterId dương
+        Assert.Equal(400, StatusOf(Assert.Throws<ApiException>(() =>
+            StockRequestService.ResolveRequesterForCreate(null, actorId: 2, role: "CLERK"))));
+        Assert.Equal(400, StatusOf(Assert.Throws<ApiException>(() =>
+            StockRequestService.ResolveRequesterForCreate(0, actorId: 2, role: "CLERK"))));
+        Assert.Equal(10L, StockRequestService.ResolveRequesterForCreate(10, actorId: 2, role: "CLERK"));
+    }
+
+    [Fact]
+    public void EnsureCanResubmit_AllowsOwnerRequesterOrDirectProxyClerk_AndBlocksOthersOrIdentityChange_T31()
+    {
+        var proxyRequest = new StockRequest { Id = 8, RequesterId = 10, CreatedById = 2, Status = StockRequestStatus.NeedsInfo };
+
+        // Chủ phiếu (REQUESTER 10) và Thủ kho trực tiếp lập hộ (CLERK 2) đều được sửa & gửi lại (D02)
+        StockRequestService.EnsureCanResubmit(proxyRequest, actorId: 10, role: "REQUESTER");
+        StockRequestService.EnsureCanResubmit(proxyRequest, actorId: 2, role: "CLERK");
+
+        // Không được đổi requesterId khi gửi lại
+        Assert.Equal(400, StatusOf(Assert.Throws<ApiException>(() =>
+            StockRequestService.EnsureCanResubmit(proxyRequest, actorId: 2, role: "CLERK", bodyRequesterId: 99))));
+
+        // Người yêu cầu khác, thủ kho khác hoặc quản lý đều bị chặn 403
+        Assert.Equal(403, StatusOf(Assert.Throws<ApiException>(() =>
+            StockRequestService.EnsureCanResubmit(proxyRequest, actorId: 11, role: "REQUESTER"))));
+        Assert.Equal(403, StatusOf(Assert.Throws<ApiException>(() =>
+            StockRequestService.EnsureCanResubmit(proxyRequest, actorId: 9, role: "CLERK"))));
+        Assert.Equal(403, StatusOf(Assert.Throws<ApiException>(() =>
+            StockRequestService.EnsureCanResubmit(proxyRequest, actorId: 3, role: "MANAGER"))));
+    }
 
     [Fact]
     public void StockRequest_ApproveAndComplete_TransitionsAndIncrementsVersion_T11()
@@ -235,10 +313,10 @@ public class StockRequestUnitTests
         StockRequestService.EnsureNotSelfReview(request, actorId: 99, "Không được tự duyệt.");
     }
 
-    // --- T07: Phạm vi xem BM02 theo từng vai trò (REQUESTER / CLERK / MANAGER) ---
+    // --- T07, T08, T48: Phạm vi xem BM02 theo từng vai trò (kể cả phiếu lập hộ & đổi vai trò) ---
 
     [Fact]
-    public void ApplyVisibilityScope_FiltersCorrectlyPerRole_T07()
+    public void ApplyVisibilityScope_FiltersCorrectlyPerRole_IncludingProxyAndRoleChange_T07_T08_T48()
     {
         var data = new List<StockRequest>
         {
@@ -246,18 +324,31 @@ public class StockRequestUnitTests
             new() { Id = 2, RequesterId = 10, CreatedById = 10, Status = StockRequestStatus.Approved },
             new() { Id = 3, RequesterId = 10, CreatedById = 10, Status = StockRequestStatus.Rejected },
             new() { Id = 4, RequesterId = 20, CreatedById = 20, Status = StockRequestStatus.Completed },
-            new() { Id = 5, RequesterId = 20, CreatedById = 20, Status = StockRequestStatus.Pending },
+            new() { Id = 5, RequesterId = 20, CreatedById = 2, Status = StockRequestStatus.NeedsInfo }, // CLERK 2 lập hộ R 20
         }.AsQueryable();
 
-        // REQUESTER 10 chỉ thấy phiếu của chính mình (Id 1, 2, 3), không thấy phiếu của người 20
-        var requesterIds = StockRequestService.ApplyVisibilityScope(data, actorId: 10, role: "REQUESTER")
+        // REQUESTER 10 chỉ thấy phiếu của chính mình (Id 1, 2, 3); REQUESTER 20 thấy cả phiếu lập hộ (Id 4, 5)
+        var requester10Ids = StockRequestService.ApplyVisibilityScope(data, actorId: 10, role: "REQUESTER")
             .Select(r => r.Id).OrderBy(x => x).ToArray();
-        Assert.Equal([1L, 2L, 3L], requesterIds);
+        Assert.Equal([1L, 2L, 3L], requester10Ids);
 
-        // CLERK chỉ thấy APPROVED và COMPLETED (Id 2, 4)
-        var clerkIds = StockRequestService.ApplyVisibilityScope(data, actorId: 2, role: "CLERK")
+        var requester20Ids = StockRequestService.ApplyVisibilityScope(data, actorId: 20, role: "REQUESTER")
             .Select(r => r.Id).OrderBy(x => x).ToArray();
-        Assert.Equal([2L, 4L], clerkIds);
+        Assert.Equal([4L, 5L], requester20Ids);
+
+        // CLERK 2 thấy APPROVED, COMPLETED và phiếu chính mình lập hộ (Id 2, 4, 5); CLERK 9 khác không thấy phiếu 5
+        var clerk2Ids = StockRequestService.ApplyVisibilityScope(data, actorId: 2, role: "CLERK")
+            .Select(r => r.Id).OrderBy(x => x).ToArray();
+        Assert.Equal([2L, 4L, 5L], clerk2Ids);
+
+        var clerk9Ids = StockRequestService.ApplyVisibilityScope(data, actorId: 9, role: "CLERK")
+            .Select(r => r.Id).OrderBy(x => x).ToArray();
+        Assert.Equal([2L, 4L], clerk9Ids);
+
+        // T48: Nếu user 10 đổi vai trò thành CLERK, phiếu cũ tự lập bị từ chối (Id 3: RequesterId == CreatedById == 10) không còn hiển thị
+        var formerRequesterAsClerkIds = StockRequestService.ApplyVisibilityScope(data, actorId: 10, role: "CLERK")
+            .Select(r => r.Id).OrderBy(x => x).ToArray();
+        Assert.Equal([2L, 4L], formerRequesterAsClerkIds);
 
         // MANAGER thấy toàn bộ 5 phiếu
         var managerIds = StockRequestService.ApplyVisibilityScope(data, actorId: 3, role: "MANAGER")
@@ -266,6 +357,64 @@ public class StockRequestUnitTests
 
         // Vai trò lạ không thấy phiếu nào
         Assert.Empty(StockRequestService.ApplyVisibilityScope(data, actorId: 10, role: "GUEST"));
+    }
+
+    [Fact]
+    public void SyncLines_RemovesDeletedLinesFromNavigationBeforeSnapshot_2_1()
+    {
+        var request = new StockRequest
+        {
+            Id = 9,
+            RequesterId = 10,
+            CreatedById = 10,
+            Lines =
+            [
+                new StockRequestLine { Sku = "LY-SU", ItemName = "Ly sứ", Unit = "Cái", Quantity = 7, AvailableAtCreation = 10 },
+                new StockRequestLine { Sku = "SO-TAY", ItemName = "Sổ tay", Unit = "Quyển", Quantity = 2, AvailableAtCreation = 5 },
+            ],
+        };
+
+        var nextLines = new List<StockRequestLine>
+        {
+            new() { Sku = "LY-SU", ItemName = "Ly sứ", Unit = "Cái", Quantity = 5, AvailableAtCreation = 8 },
+        };
+
+        var removed = StockRequestService.SyncLines(request, nextLines);
+        Assert.Single(removed);
+        Assert.Equal("SO-TAY", removed[0].Sku);
+        Assert.Single(request.Lines);
+        Assert.Equal("LY-SU", request.Lines[0].Sku);
+        Assert.Equal(5, request.Lines[0].Quantity);
+
+        var snapshotJson = System.Text.Json.JsonSerializer.Serialize(StockRequestService.Snapshot(request));
+        Assert.DoesNotContain("SO-TAY", snapshotJson);
+        Assert.Contains("LY-SU", snapshotJson);
+    }
+
+    [Fact]
+    public void CreateFingerprint_PreservesV1HashWhenRequesterIdNull_AndDistinguishesProxyRequesters_2_3()
+    {
+        var lines = new List<CreateStockRequestLineDto?> { new("LY-SU", 5) };
+        var needed = new DateOnly(2026, 12, 30);
+
+        // Bản ghi tạo từ v1 (chỉ có 6 trường, chưa có thuộc tính RequesterId)
+        var v1Shape = new
+        {
+            Department = "Khoa CNTT",
+            Receiver = "Thầy An",
+            Purpose = "Hội nghị",
+            NeededOn = needed,
+            Lines = lines,
+            ClientRequestId = (Guid?)null,
+        };
+        var v2Self = new CreateStockRequestRequest("Khoa CNTT", "Thầy An", "Hội nghị", needed, lines, Guid.NewGuid(), RequesterId: null);
+        Assert.Equal(Documents.Fingerprint(v1Shape), StockRequestService.CreateFingerprint(v2Self));
+
+        // Thủ kho lập hộ 2 người yêu cầu khác nhau phải sinh 2 fingerprint khác nhau
+        var proxyFor10 = v2Self with { RequesterId = 10 };
+        var proxyFor11 = v2Self with { RequesterId = 11 };
+        Assert.NotEqual(StockRequestService.CreateFingerprint(v2Self), StockRequestService.CreateFingerprint(proxyFor10));
+        Assert.NotEqual(StockRequestService.CreateFingerprint(proxyFor10), StockRequestService.CreateFingerprint(proxyFor11));
     }
 
     // --- Bổ trợ T42 (Unit scope): chuẩn hóa dấu vân tay nội dung & kiểm tra khóa UUID rỗng ---

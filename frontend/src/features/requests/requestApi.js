@@ -60,6 +60,20 @@ export const rejectRequest = async (requestId, reason, version) =>
     isValidRequest
   )
 
+export const requestRequestInfo = async (requestId, reason, version) =>
+  request(
+    requestPath(requestId) + '/request-info',
+    { method: 'POST', body: { reason }, version },
+    isValidRequest
+  )
+
+export const resubmitRequest = async (requestId, body, version) =>
+  request(
+    requestPath(requestId) + '/resubmit',
+    { method: 'POST', body, version },
+    isValidRequest
+  )
+
 // Mặt hàng ngưng áp dụng không được lập đề xuất mới (máy chủ cũng chặn).
 export const listInventory = async signal =>
   (await request('/inventory', { signal }, data => Array.isArray(data))).filter(item => item.isActive !== false)
