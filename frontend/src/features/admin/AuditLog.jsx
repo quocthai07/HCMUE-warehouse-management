@@ -1,3 +1,4 @@
+import { DOCUMENTS } from '../../alerts.js'
 import { useEffect, useState } from 'react'
 import Modal from '../../Modal.jsx'
 import PageHeader from '../../PageHeader.jsx'
@@ -15,7 +16,7 @@ const options = labels => <>
 </>
 
 // Nhật ký quản trị: chỉ đọc, chỉ dành cho quản lý kho.
-export default function AuditLog() {
+export default function AuditLog({ navigate }) {
   const [view, setView] = useState({ filters: blank, page: 1 })
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -63,7 +64,15 @@ export default function AuditLog() {
         <tbody>{data.items.map(entry => <tr key={entry.id}>
           <td>{formatTime(entry.occurredAt)}</td>
           <td>{entry.actorName}</td>
-          <td>{ENTITY_LABELS[entry.entityType] ?? entry.entityType}<small className="doc-cell-sub">{entityCode(entry.entityType, entry.entityKey)}</small></td>
+          <td>{ENTITY_LABELS[entry.entityType] ?? entry.entityType}<small className="doc-cell-sub">
+            {Object.hasOwn(DOCUMENTS, entry.entityType)
+              ? <button type="button" className="table-link" onClick={() => navigate(DOCUMENTS[entry.entityType].page, String(entry.entityKey))}>{entityCode(entry.entityType, entry.entityKey)}</button>
+              : entry.entityType === 'USER' && /^[1-9]\d*$/.test(entry.entityKey)
+                ? <button type="button" className="table-link" onClick={() => navigate('users', String(entry.entityKey))}>Tài khoản #{entry.entityKey}</button>
+                : entry.entityType === 'ITEM'
+                  ? <button type="button" className="table-link" onClick={() => navigate('inventory', 'sku-' + entry.entityKey)}>{entry.entityKey}</button>
+                  : entityCode(entry.entityType, entry.entityKey)}
+          </small></td>
           <td>{ACTION_LABELS[entry.action] ?? entry.action}</td>
           <td>{entry.oldStatus && entry.oldStatus !== entry.newStatus ? `${status(entry.oldStatus)} → ${status(entry.newStatus)}` : status(entry.newStatus)}</td>
           <td>{entry.reason ?? '—'}</td>

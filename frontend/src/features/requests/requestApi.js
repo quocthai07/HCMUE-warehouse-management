@@ -1,7 +1,7 @@
 import { request as apiRequest } from '../../api.js'
 import { documentId } from './requestFormat.js'
 
-const VALID_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'COMPLETED']
+const VALID_STATUSES = ['PENDING', 'NEEDS_INFO', 'APPROVED', 'REJECTED', 'COMPLETED']
 
 const errors = {
   400: 'Dữ liệu đề xuất chưa hợp lệ.',
@@ -63,3 +63,6 @@ export const rejectRequest = async (requestId, reason, version) =>
 // Mặt hàng ngưng áp dụng không được lập đề xuất mới (máy chủ cũng chặn).
 export const listInventory = async signal =>
   (await request('/inventory', { signal }, data => Array.isArray(data))).filter(item => item.isActive !== false)
+
+export const listRequesters = signal => request('/requesters', { signal }, data =>
+  Array.isArray(data) && data.every(entry => entry.id != null && typeof entry.fullName === 'string' && typeof entry.department === 'string'))

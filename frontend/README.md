@@ -4,7 +4,7 @@ Frontend dùng React và Vite. Màu sắc, phông Be Vietnam Pro, logo, ảnh kh
 
 ## Chạy và kiểm tra
 
-Chạy trong thư mục `frontend` với Node.js 24. Dùng `npm ci` khi chưa cài thư viện.
+Chạy trong thư mục `frontend` với Node.js 24. Dùng `npm ci` khi chưa cài thư viện. Các lệnh kiểm tra có thể chạy trong cửa sổ khác khi Vite đang mở.
 
 ```sh
 npm run dev
@@ -13,32 +13,34 @@ node --test
 npm run build
 ```
 
-## Thử quy trình bằng dữ liệu minh họa
+## Kết nối backend
 
-Mở địa chỉ Vite in ra. Trang `#dashboard` dùng dữ liệu riêng trên trình duyệt. Chọn tên tài khoản ở góc phải để chuyển vai trò. Đây là cách thử giao diện, không xác thực người dùng. Tìm kiếm nhanh bằng Ctrl+K hoặc Cmd+K.
+Khởi động PostgreSQL, chạy migration và bật API theo [hướng dẫn ở thư mục gốc](../README.md). Vite chuyển tiếp `/api` đến `http://localhost:5168`. Nếu backend chạy ở cổng khác, đặt `WAREHOUSE_API_TARGET` trong `frontend/.env.local` rồi khởi động lại Vite.
 
-1. Với bộ dữ liệu ban đầu, chọn **Thủ kho**, vào **Xuất kho** và chọn **Lập phiếu xuất kho**.
-2. Chọn đề xuất đã duyệt `DX-0002`, đối chiếu 30 ly và 10 bình, xác nhận soạn đủ rồi lập phiếu. Ghi lại mã PX.
-3. Đổi sang **Quản lý kho**, mở phiếu vừa tạo và duyệt. Tồn thực tế vẫn giữ nguyên.
-4. Đổi lại **Thủ kho**, mở phiếu, kiểm tra số lượng, nhập tình trạng và giờ rời kho, xác nhận giao đủ và ký nhận. Kiểm tra trạng thái của hai phiếu, số lượng tồn, báo cáo và bản in BM03.
+Đăng nhập bằng tài khoản đã có trên máy chủ. Có thể dùng ba thẻ độc lập tương ứng ba vai trò. Mỗi thẻ lưu JWT trong `sessionStorage`. Máy chủ xác minh quyền ở từng thao tác. Sau khi đổi mật khẩu, người dùng phải đăng nhập lại.
 
-Dữ liệu minh họa được lưu ở `localStorage` với khóa `hcmue-warehouse-v1`. Các thay đổi này không được gửi lên máy chủ. Mở một cửa sổ riêng tư mới nếu muốn thử bộ dữ liệu ban đầu.
+## Các màn hình dùng dữ liệu máy chủ
 
-## Phiếu xuất trên máy chủ
-
-Mở **Phiếu xuất máy chủ** ở thanh bên hoặc vào `#server`. Hiện backend có định nghĩa các endpoint trong `Modules/StockIssues/IssueEndpoints.cs`. Để sử dụng thực tế, backend cần cấu hình PostgreSQL, đăng ký `WarehouseDbContext` và `StockIssueService`, xác thực JWT với `sub` và vai trò, rồi gọi `MapIssueEndpoints()` trên nhóm `/api`. Cần có dữ liệu BM02 đã duyệt và số lượng giữ chỗ tương ứng. Chưa có API đăng nhập trong dự án.
-
-Vite chuyển tiếp `/api` đến `http://localhost:5168` theo hồ sơ HTTP của backend. Để đổi đích, đặt `WAREHOUSE_API_TARGET` trong `.env.local` rồi khởi động lại Vite. Khi triển khai bản build, cấu hình máy chủ web chuyển tiếp `/api` cùng nguồn.
-
-Dùng JWT do hệ thống kho cấp. Giao diện lấy token từ `sessionStorage.accessToken` và gửi bằng Bearer. Vai trò trong token chỉ dùng để hiển thị nút. Backend phải kiểm tra quyền ở từng yêu cầu. Nút **Xóa mã truy cập** chỉ xóa token của thẻ hiện tại.
-
-| Thao tác | API | Vai trò |
+| Màn hình | Đường dẫn API chính | Vai trò và thao tác |
 | --- | --- | --- |
-| Lập từ mã DX, xác nhận đủ hàng theo SKU | `POST /api/requests/{requestId}/issues` | CLERK |
-| Tra cứu bằng mã PX, số ID hoặc liên kết `#server/7` | `GET /api/issues/{issueId}` | CLERK, MANAGER |
-| Duyệt để cho phép giao | `POST /api/issues/{issueId}/approve` | MANAGER |
-| Xác nhận giao và ghi giảm tồn | `POST /api/issues/{issueId}/complete` | CLERK |
+| Tra cứu, danh mục | `/inventory`, `/categories`, `/items` | Cả ba vai trò tra cứu. Thủ kho và quản lý cập nhật danh mục. Chỉ quản lý được xóa SKU. Máy chủ có thể chuyển SKU sang ngưng áp dụng để giữ lịch sử. |
+| Đề nghị cấp quà BM02 | `/requests`, `/requesters` | Người yêu cầu gửi đề nghị. Quản lý duyệt hoặc từ chối. Thủ kho xem các đề nghị đã duyệt và hoàn tất. |
+| Xuất hàng BM03 | `/requests/{id}/issues`, `/issues` | Thủ kho lập phiếu, bổ sung và xác nhận bàn giao. Quản lý duyệt, yêu cầu bổ sung hoặc từ chối. |
+| Nhập hàng BM04 | `/receipts`, `/suppliers` | Thủ kho lập phiếu, đối soát và gửi lại. Quản lý xét duyệt. Cả hai vai trò quản lý thông tin nhà cung cấp. |
+| Tài khoản và nhật ký | `/auth`, `/users`, `/audit-events` | Cả ba vai trò đổi mật khẩu. Quản lý tạo, sửa, đổi vai trò, khóa hoặc mở tài khoản và xem lịch sử thao tác. |
+| Chuông thông báo | `/notifications` | Máy chủ lọc sự kiện theo quyền xem. Trạng thái đã đọc và lịch sử thông báo lưu riêng theo tài khoản trên trình duyệt. |
 
-Chưa có API danh sách phiếu, đọc BM02 hoặc từ chối BM03. Thủ kho cần nhập các dòng đã soạn theo đề xuất gốc. Mã và số lượng được máy chủ đối chiếu khi gửi. Khi có lỗi, giao diện giữ lại dữ liệu đang nhập và hiển thị chi tiết theo SKU nếu máy chủ cung cấp.
+## Thử luồng nhập và xuất
 
-Các kiểm thử trong `test/issues.test.js` kiểm tra luồng minh họa và yêu cầu HTTP với phản hồi giả lập. Chúng không khởi động .NET hoặc ghi vào PostgreSQL.
+1. Người yêu cầu lập một đề nghị trong giới hạn tồn khả dụng. Quản lý mở đề nghị, duyệt rồi kiểm tra lượng giữ chỗ.
+2. Thủ kho mở đề nghị đã duyệt và lập phiếu xuất. Quản lý chọn **Trả bổ sung** rồi ghi lý do.
+3. Thủ kho mở phiếu từ chuông thông báo, sửa và gửi lại. Sau khi quản lý duyệt, thủ kho xác nhận giao đủ, ký nhận và ghi giờ rời kho. Kiểm tra tồn và lượng giữ chỗ cùng giảm, đề nghị chuyển sang hoàn tất.
+4. Thử nhập hàng với một nhà cung cấp đang hợp tác. Kiểm tra số đạt và số lỗi trước khi quản lý duyệt. Dùng Ctrl+K hoặc Cmd+K để tìm phiếu theo mã.
+5. Mở cùng một phiếu ở hai thẻ quản lý, xử lý ở thẻ đầu rồi thử duyệt ở thẻ còn lại. Máy chủ kiểm tra phiên bản qua `If-Match` để chặn thao tác trên dữ liệu cũ.
+
+## Phạm vi bản thiết kế HCMUE-Material
+
+- Thủ kho chọn người yêu cầu đang hoạt động để điền và in bản nháp BM02. `POST /requests` hiện chỉ nhận vai trò REQUESTER.
+- BM05 dùng số liệu từ `/inventory`. Bản nháp kiểm kê lưu theo tài khoản trong `sessionStorage` của thẻ hiện tại và mất khi đóng thẻ. Khi mở lại, giao diện so sánh số tồn, giữ chỗ, đơn vị và phạm vi hàng. Chưa có endpoint lưu, gửi duyệt, điều chỉnh tồn hoặc tra cứu sổ biến động.
+- Phiếu có đơn giá của quản lý dùng để dự tính và in. API chỉ nhận phiếu nhập, xuất từ thủ kho và chưa có trường đơn giá.
+- Bảng quyền liệt kê quyền cố định theo vai trò. Muốn đổi vai trò của tài khoản, vào **Người dùng**. Chưa có API thay đổi từng ô quyền.

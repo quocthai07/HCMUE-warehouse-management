@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
+import { useActionFeedback } from '../../useActionFeedback.js'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import { getRequest, listRequests } from '../requests/requestApi.js'
 import { ISSUE_BADGES, ISSUE_STATUS_LABELS, documentId } from './issueFormat.js'
-import { loadIssueRows } from './issueRows.js'
+import { listIssues } from './issueApi.js'
 import CreateStockIssueForm from './CreateStockIssueForm.jsx'
 import StockIssueDetail from './StockIssueDetail.jsx'
 import IssueError from './IssueError.jsx'
@@ -15,7 +16,7 @@ const DAY = 86400000
 // Vai trò lấy từ phiên đăng nhập (/api/auth/me). Máy chủ vẫn kiểm tra quyền ở từng API.
 // mode: rỗng = danh sách phiếu, "new" = chọn đề nghị để lập phiếu, "from-<id BM02>" = lập từ đề nghị, số = chi tiết BM03.
 export default function ServerIssues({ role, mode, navigate }) {
-  const [createdId, setCreatedId] = useState(null)
+  const notify = useActionFeedback()
   const hasRole = Object.hasOwn(roles, role)
   const fromRequest = /^from-([1-9]\d{0,18})$/.exec(mode ?? '')?.[1] ?? null
   const creating = role === 'CLERK' && (mode === 'new' || fromRequest)
@@ -26,11 +27,13 @@ export default function ServerIssues({ role, mode, navigate }) {
   if (creating) {
     return <CreateFromRequest key={fromRequest ?? 'new'} requestId={fromRequest} onPick={next => navigate('issues', next ? 'from-' + next : 'new')}
       onCancel={() => navigate('issues')}
-      onCreated={issue => { const next = documentId(issue.code, 'PX'); setCreatedId(next); navigate('issues', next) }} />
+      onCreated={issue => {
+        notify(`Đã lập phiếu xuất ${issue.code}. Đang chờ quản lý kho duyệt.`)
+        navigate('issues', documentId(issue.code, 'PX'))
+      }} />
   }
   if (id) {
     return <div className="document-page server-issues">
-      {id === createdId && <p role="status" className="notice success">Đã lập phiếu PX-{id.padStart(4, '0')}, đang chờ Quản lý kho duyệt.</p>}
       <StockIssueDetail key={id} issueId={id} role={role} onBack={() => navigate('issues')} />
     </div>
   }
@@ -70,17 +73,17 @@ function IssueBoard({ role, navigate }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    loadIssueRows(AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]))
-      .then(data => { if (!controller.signal.aborted) { setRows(data.filter(row => row.issue)); setError(null) } })
-      .catch(err => { if (!controller.signal.aborted) setError(err) })
+    listIssues(AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]), filters.status)
+      .then(data => { if (!controller.signal.aborted) { setRows(data); setError(null) } })
+      .catch(err => { if (!controller.signal.aborted) { setRows(null); setError(err) } })
     return () => controller.abort()
-  }, [reload])
+  }, [filters.status, reload])
 
   // UC05: từ chối phiếu xuất không nhả hàng, đề nghị gốc vẫn giữ chỗ cho tới khi quản lý xử lý.
-  const stuck = (rows ?? []).filter(({ request, issue }) => issue.status === 'REJECTED' && request.status === 'APPROVED')
+  const stuck = (rows ?? []).filter(issue => issue.status === 'REJECTED')
   const keyword = filters.search.trim().toLowerCase()
-  const shown = (rows ?? []).filter(({ request, issue }) =>
-    (!keyword || [issue.code, request.code, request.department, request.receiver].join(' ').toLowerCase().includes(keyword))
+  const shown = (rows ?? []).filter(issue =>
+    (!keyword || [issue.code, issue.requestCode, issue.department, issue.receiver].join(' ').toLowerCase().includes(keyword))
     && (!filters.status || issue.status === filters.status)
     && (!filters.since || (issue.createdAt && new Date(issue.createdAt) >= filters.since)))
   const action = issue => role === 'CLERK' && issue.status === 'READY' ? 'Xác nhận bàn giao'
@@ -97,12 +100,12 @@ function IssueBoard({ role, navigate }) {
 
   return <div className="document-page">
     <PageHeader title="Xuất hàng" note="Danh sách phiếu xuất và trạng thái bàn giao">
-      {role === 'MANAGER' && <button type="button" className="btn btn-primary" onClick={() => navigate('issues', 'new')}><Icon name="plus" size={18} />Tạo phiếu xuất</button>}
+      <button type="button" className="btn btn-primary" onClick={() => navigate('issues', 'new')}><Icon name="plus" size={18} />{role === 'CLERK' ? 'Tạo phiếu xuất' : 'Dự tính xuất'}</button>
     </PageHeader>
     {stuck.length > 0 && <p className="notice warning" role="status">
       <strong>Cần xử lý:</strong> {stuck.length} phiếu xuất bị từ chối nhưng đề nghị gốc vẫn đang giữ hàng:{' '}
-      {stuck.map(({ request, issue }) => <button key={issue.id} type="button" className="table-link"
-        onClick={() => navigate('issues', String(issue.id))}>{issue.code} ({request.code})</button>)}
+      {stuck.map(issue => <button key={issue.id} type="button" className="table-link"
+        onClick={() => navigate('issues', String(issue.id))}>{issue.code} ({issue.requestCode})</button>)}
     </p>}
     <section className="panel">
       <h2>Bộ lọc</h2>
@@ -126,12 +129,12 @@ function IssueBoard({ role, navigate }) {
       {!rows && !error && <p className="empty-state">Đang tải…</p>}
       {rows && (shown.length ? <div className="table-scroll"><table className="data-table">
         <thead><tr><th>Mã phiếu</th><th>Đề nghị gốc</th><th>Đơn vị nhận</th><th>Tổng SL</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
-        <tbody>{shown.map(({ request, issue }) => <tr key={request.id}>
-          <td className="code">{issue.code ?? 'PX-' + String(request.issueId).padStart(4, '0')}</td>
-          <td>{request.code}</td><td>{request.department}</td>
-          <td>{request.lines.reduce((sum, line) => sum + line.quantity, 0)}</td>
+        <tbody>{shown.map(issue => <tr key={issue.id}>
+          <td className="code">{issue.code}</td>
+          <td>{issue.requestCode}</td><td>{issue.department}</td>
+          <td>{issue.lines.reduce((sum, line) => sum + line.approvedQuantity, 0)}</td>
           <td>{issue.status ? <span className={'badge ' + ISSUE_BADGES[issue.status]}>{ISSUE_STATUS_LABELS[issue.status]}</span> : <span className="badge">Chưa đọc được</span>}</td>
-          <td><button className="table-link" onClick={() => navigate('issues', String(request.issueId))}>{issue.status ? action(issue) : 'Chi tiết'}</button></td>
+          <td><button className="table-link" onClick={() => navigate('issues', String(issue.id))}>{issue.status ? action(issue) : 'Chi tiết'}</button></td>
         </tr>)}</tbody>
       </table></div> : <p className="empty-state">{rows.length ? 'Không có phiếu xuất phù hợp bộ lọc.' : 'Chưa có phiếu xuất nào.'}</p>)}
       <p className="table-footnote">Chỉ phiếu xuất đã duyệt mới được xác nhận bàn giao.</p>

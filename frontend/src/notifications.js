@@ -1,6 +1,5 @@
 import { readInventory } from './api.js'
-import { getIssue } from './features/issues/issueApi.js'
-import { listReceipts } from './features/receipts/receiptApi.js'
+import { DOCUMENTS, listNotifications, notificationText } from './alerts.js'
 import { listRequests } from './features/requests/requestApi.js'
 import { formatIssueCode } from './features/requests/requestFormat.js'
 
@@ -79,6 +78,7 @@ export function mergeAlertHistory(existingHistory, markedItems, now = Date.now()
     if (!item?.key) continue
     byKey.set(item.key, {
       key: item.key,
+      role: item.role,
       icon: item.icon,
       title: item.title,
       code: item.code,
@@ -190,7 +190,7 @@ export function updateLowStockEpisodes(prevState, items) {
   for (const item of items) {
     if (!item?.sku) continue
     const prev = prevState?.[item.sku]
-    if (item.isLowStock) {
+    if (item.isActive !== false && item.isLowStock) {
       const episode = !prev || !prev.isLow ? (prev?.episode ?? 0) + 1 : prev.episode
       nextState[item.sku] = { isLow: true, episode }
       episodesBySku[item.sku] = episode
@@ -214,6 +214,28 @@ export function buildReadHistory(activeItems, seenKeys, storedHistory) {
   return Array.from(byKey.values())
     .sort((a, b) => (b.readAt || b.at || 0) - (a.readAt || a.at || 0))
     .slice(0, MAX_HISTORY)
+}
+
+// Dữ liệu đọc từ bộ nhớ trình duyệt chỉ được hiện nếu phiên hiện tại vẫn đọc được chứng từ.
+export function filterVisibleAlerts({ requests = [], receipts = [], items = [], events = [] }, { role, id }) {
+  const allowed = new Set()
+  const staff = STAFF.includes(role)
+  for (const request of requests) {
+    if (staff || (role === 'REQUESTER' && request.requesterId === id)) allowed.add('requests/' + request.id)
+    if (staff && request.issueId != null) allowed.add('issues/' + request.issueId)
+  }
+  const allowedEvents = new Set()
+  for (const event of events) {
+    const page = DOCUMENTS[event.entityType]?.page
+    if (page && (staff || page === 'requests')) allowedEvents.add(eventKey(event) + '/' + page + '/' + event.entityId)
+  }
+  if (staff) {
+    for (const receipt of receipts) allowed.add('receipts/' + receipt.id)
+    for (const item of items) allowed.add('inventory/sku-' + item.sku)
+  }
+  return item => (!item.role || item.role === role) && (item.key?.startsWith('event-')
+    ? allowedEvents.has(item.key + '/' + item.page + '/' + item.mode)
+    : allowed.has(item.page + '/' + item.mode))
 }
 
 function timestampOf(value) {
@@ -263,8 +285,20 @@ export function buildNotifications({
         mode: String(request.id),
         at,
       })
-    } else if (role === 'REQUESTER' && request.requesterId === userId && request.status !== 'PENDING') {
-      if (request.status === 'APPROVED' && request.issueId == null) {
+    } else if (role === 'REQUESTER' && request.requesterId === userId) {
+      if (request.status === 'PENDING') {
+        const at = timestampOf(request.createdAt)
+        docAlerts.push({
+          key: `req-${request.id}-PENDING-${at}`,
+          icon: 'request',
+          title: request.purpose,
+          code: request.code,
+          note: 'Đã gửi đề nghị · chờ quản lý kho duyệt',
+          page: 'requests',
+          mode: String(request.id),
+          at,
+        })
+      } else if (request.status === 'APPROVED' && request.issueId == null) {
         const at = timestampOf(request.reviewedAt || request.createdAt)
         docAlerts.push({
           key: `req-${request.id}-APPROVED-waiting-${at}`,
@@ -275,6 +309,26 @@ export function buildNotifications({
           page: 'requests',
           mode: String(request.id),
           at,
+        })
+      } else if (request.status === 'APPROVED' && request.issueId != null && request.issueStatus === 'READY') {
+        const at = timestampOf(request.issueApprovedAt || request.issueCreatedAt || request.reviewedAt)
+        docAlerts.push({
+          key: `req-${request.id}-READY-${request.issueId}-${at}`,
+          icon: 'outbound',
+          title: request.purpose,
+          code: request.code,
+          note: `Phiếu xuất ${formatIssueCode(request.issueId)} đã duyệt · sẵn sàng bàn giao cho ${request.receiver}`,
+          page: 'requests',
+          mode: String(request.id),
+          at,
+        })
+      } else if (request.status === 'APPROVED' && request.issueId != null && ['NEEDS_INFO', 'REJECTED'].includes(request.issueStatus)) {
+        const at = timestampOf(request.issueCreatedAt || request.reviewedAt)
+        docAlerts.push({
+          key: 'req-' + request.id + '-' + request.issueStatus + '-' + request.issueId + '-' + at,
+          icon: 'outbound', title: request.purpose, code: request.code,
+          note: 'Phiếu xuất ' + formatIssueCode(request.issueId) + (request.issueStatus === 'NEEDS_INFO' ? ' chờ thủ kho bổ sung' : ' bị từ chối, chờ quản lý xử lý'),
+          page: 'requests', mode: String(request.id), at,
         })
       } else if (request.status === 'APPROVED' && request.issueId != null) {
         const at = timestampOf(request.issueCreatedAt || request.reviewedAt || request.createdAt)
@@ -385,9 +439,9 @@ export function buildNotifications({
         docAlerts.push({
           key: `receipt-${receipt.id}-PENDING-${at}`,
           icon: 'inbox',
-          title: receipt.supplier || 'Phiếu nhập kho',
+          title: receipt.supplierName || receipt.supplier || 'Phiếu nhập kho',
           code: receipt.code,
-          note: `Phiếu nhập mới chờ duyệt · ${receipt.deliveryDocNo || `${receipt.lines?.length ?? 0} dòng`}`,
+          note: `Phiếu nhập mới chờ duyệt · ${receipt.deliveryNote || receipt.deliveryDocNo || `${receipt.lines?.length ?? 0} dòng`}`,
           page: 'receipts',
           mode: String(receipt.id),
           at,
@@ -397,9 +451,9 @@ export function buildNotifications({
         docAlerts.push({
           key: `receipt-${receipt.id}-APPROVED-${at}`,
           icon: 'inbox',
-          title: receipt.supplier || 'Phiếu nhập kho',
+          title: receipt.supplierName || receipt.supplier || 'Phiếu nhập kho',
           code: receipt.code,
-          note: `Phiếu nhập đã được duyệt cộng tồn · ${receipt.deliveryDocNo || `${receipt.lines?.length ?? 0} dòng`}`,
+          note: `Phiếu nhập đã được duyệt cộng tồn · ${receipt.deliveryNote || receipt.deliveryDocNo || `${receipt.lines?.length ?? 0} dòng`}`,
           page: 'receipts',
           mode: String(receipt.id),
           at,
@@ -409,7 +463,7 @@ export function buildNotifications({
         docAlerts.push({
           key: `receipt-${receipt.id}-REJECTED-${at}`,
           icon: 'inbox',
-          title: receipt.supplier || 'Phiếu nhập kho',
+          title: receipt.supplierName || receipt.supplier || 'Phiếu nhập kho',
           code: receipt.code,
           note: `Phiếu nhập bị từ chối${receipt.rejectionReason ? ' · ' + receipt.rejectionReason : ''}`,
           page: 'receipts',
@@ -424,7 +478,7 @@ export function buildNotifications({
 
   const stockAlerts = staff
     ? items
-        .filter(item => item.isLowStock)
+        .filter(item => item.isActive !== false && item.isLowStock)
         .map(item => {
           const episode = lowStockEpisodes[item.sku] ?? 1
           return {
@@ -440,142 +494,48 @@ export function buildNotifications({
         })
     : []
 
-  return [...docAlerts, ...stockAlerts]
+  return [...docAlerts, ...stockAlerts].map(item => ({ ...item, role }))
+}
+
+// Mỗi lần trả bổ sung / gửi lại có một sự kiện riêng, kể cả khi trạng thái lặp lại.
+const eventKey = event => 'event-' + event.id + '-' + timestampOf(event.occurredAt)
+const icons = { requests: 'request', issues: 'outbound', receipts: 'inbox' }
+
+export function buildEventAlerts(events, role) {
+  return events.filter(event => Object.hasOwn(DOCUMENTS, event.entityType)
+    && (STAFF.includes(role) || event.entityType === 'STOCK_REQUEST')).map(event => {
+    const { page, mode, title, code, reason } = notificationText(event)
+    return { key: eventKey(event), page, mode, title, code, role, icon: icons[page],
+      note: reason || (event.status === 'READY' ? 'Sẵn sàng bàn giao' : 'Xem chi tiết'), at: timestampOf(event.occurredAt) }
+  })
 }
 
 export async function fetchNotifications({ role, userId, signal, cache = {} }) {
   const staff = STAFF.includes(role)
-  const failedSources = []
-  let firstError = null
-
-  // REQUESTER không cần tồn kho và phiếu nhập — chỉ gọi 1 API /api/requests.
-  const [itemsRes, requestsRes, receiptsRes] = await Promise.allSettled([
-    staff ? readInventory(signal) : Promise.resolve([]),
-    listRequests(signal),
-    staff ? listReceipts(signal) : Promise.resolve([]),
+  // BM02 còn cung cấp tiến độ bàn giao cho người yêu cầu, vốn không có quyền đọc BM03.
+  const [eventsResult, extra] = await Promise.allSettled([
+    listNotifications(signal), staff ? readInventory(signal) : listRequests(signal),
   ])
+  if (signal?.aborted) throw signal.reason
+  if (eventsResult.status === 'rejected' && extra.status === 'rejected') throw eventsResult.reason
 
-  const nextCache = {
-    items: cache.items ?? [],
-    requests: cache.requests ?? [],
-    receipts: cache.receipts ?? [],
-    issuesById: { ...(cache.issuesById ?? {}) },
+  const events = eventsResult.status === 'fulfilled' ? eventsResult.value : cache.events ?? []
+  const data = extra.status === 'fulfilled' ? extra.value : (staff ? cache.items : cache.requests) ?? []
+  const items = staff ? data : []
+  const requests = staff ? [] : data.filter(r => r.requesterId === userId)
+  const inventoryLoaded = staff && extra.status === 'fulfilled'
+  const { nextState, episodesBySku } = updateLowStockEpisodes(readLowStockState(userId), items)
+  if (inventoryLoaded) writeLowStockState(userId, nextState)
+
+  const alerts = buildEventAlerts(events, role)
+  const requestStates = new Set(events.filter(e => e.entityType === 'STOCK_REQUEST').map(e => e.entityId + '/' + e.status))
+  const supplemental = buildNotifications({ role, userId, items, lowStockEpisodes: episodesBySku,
+    requests: requests.filter(r => (r.status === 'APPROVED' && r.issueId != null) || !requestStates.has(r.id + '/' + r.status)) })
+  const failed = eventsResult.status === 'rejected' ? 'thông báo chứng từ'
+    : extra.status === 'rejected' ? (staff ? 'tồn kho' : 'đề nghị') : ''
+  return {
+    alerts: [...alerts, ...supplemental].sort((a, b) => b.at - a.at),
+    nextCache: { events, requests, items }, inventoryLoaded,
+    warning: failed ? 'Chưa cập nhật được ' + failed + '. Vui lòng thử lại.' : '',
   }
-
-  let succeededCount = 0
-  if (staff) {
-    if (itemsRes.status === 'fulfilled') {
-      nextCache.items = itemsRes.value
-      succeededCount += 1
-    } else {
-      failedSources.push('Tồn kho')
-      firstError ??= itemsRes.reason
-    }
-  }
-
-  if (requestsRes.status === 'fulfilled') {
-    nextCache.requests = requestsRes.value
-    succeededCount += 1
-  } else {
-    failedSources.push('Đề xuất cấp quà')
-    firstError ??= requestsRes.reason
-  }
-
-  if (staff) {
-    if (receiptsRes.status === 'fulfilled') {
-      nextCache.receipts = receiptsRes.value
-      succeededCount += 1
-    } else {
-      failedSources.push('Phiếu nhập kho')
-      firstError ??= receiptsRes.reason
-    }
-  }
-
-  if (succeededCount === 0 && firstError) {
-    throw firstError
-  }
-
-  let issues = []
-  if (staff) {
-    const withIssue = nextCache.requests.filter(
-      request => request.issueId != null && (request.status === 'APPROVED' || request.status === 'COMPLETED')
-    )
-
-    // Backend mới trả kèm issueStatus + timestamps trên StockRequestDto -> không cần gọi N+1 /api/issues/{id}.
-    // Nếu backend cũ chưa trả issueStatus, tự động fallback gọi getIssue cho các phiếu chưa hoàn tất.
-    const needFallback = withIssue.filter(request => !request.issueStatus && request.status !== 'COMPLETED')
-    if (needFallback.length > 0) {
-      const results = await Promise.allSettled(needFallback.map(request => getIssue(request.issueId, signal)))
-      let issueFetchFailed = false
-      results.forEach((result, idx) => {
-        const req = needFallback[idx]
-        if (result.status === 'fulfilled') {
-          nextCache.issuesById[req.issueId] = result.value
-        } else {
-          issueFetchFailed = true
-        }
-      })
-      if (issueFetchFailed) failedSources.push('Phiếu xuất kho')
-    }
-
-    issues = withIssue.map(request => {
-      if (request.issueStatus) {
-        return {
-          request,
-          issue: {
-            id: request.issueId,
-            code: formatIssueCode(request.issueId),
-            status: request.issueStatus,
-            receiver: request.receiver,
-            createdAt: request.issueCreatedAt,
-            approvedAt: request.issueApprovedAt,
-            completedAt: request.issueCompletedAt,
-          },
-        }
-      }
-      if (request.status === 'COMPLETED') {
-        return {
-          request,
-          issue: {
-            id: request.issueId,
-            code: formatIssueCode(request.issueId),
-            status: 'COMPLETED',
-            receiver: request.receiver,
-            completedAt: request.issueCompletedAt,
-          },
-        }
-      }
-      return { request, issue: nextCache.issuesById[request.issueId] ?? null }
-    })
-  }
-
-  let lowStockEpisodes = {}
-  if (staff && itemsRes.status === 'fulfilled') {
-    const prevLowState = readLowStockState(userId)
-    const updated = updateLowStockEpisodes(prevLowState, nextCache.items)
-    writeLowStockState(userId, updated.nextState)
-    lowStockEpisodes = updated.episodesBySku
-  } else if (staff) {
-    const prevLowState = readLowStockState(userId)
-    for (const [sku, entry] of Object.entries(prevLowState)) {
-      if (entry?.isLow) lowStockEpisodes[sku] = entry.episode ?? 1
-    }
-  }
-
-  const alerts = buildNotifications({
-    role,
-    userId,
-    items: nextCache.items,
-    requests: nextCache.requests,
-    issues,
-    receipts: nextCache.receipts,
-    lowStockEpisodes,
-  })
-
-  const warning = failedSources.length > 0
-    ? `Không thể cập nhật: ${failedSources.join(', ')}. Đang hiển thị dữ liệu gần nhất.`
-    : ''
-
-  const inventoryLoaded = !staff || itemsRes.status === 'fulfilled'
-  return { alerts, nextCache, warning, inventoryLoaded }
 }

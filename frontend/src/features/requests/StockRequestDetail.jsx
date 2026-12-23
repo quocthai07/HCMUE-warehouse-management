@@ -1,3 +1,4 @@
+import { useActionFeedback } from '../../useActionFeedback.js'
 import { useEffect, useState } from 'react'
 import { isStale } from '../../api.js'
 import { approveRequest, getRequest, rejectRequest } from './requestApi.js'
@@ -25,7 +26,7 @@ export default function StockRequestDetail({
 }) {
   const [request, setRequest] = useState(null)
   const [error, setError] = useState(null)
-  const [statusMessage, setStatusMessage] = useState('')
+  const notify = useActionFeedback()
   const [busy, setBusy] = useState(true)
   const [reload, setReload] = useState(0)
   const [rejecting, setRejecting] = useState(false)
@@ -53,7 +54,6 @@ export default function StockRequestDetail({
   function refresh() {
     setBusy(true)
     setError(null)
-    setStatusMessage('')
     setRejecting(false)
     setReload(value => value + 1)
   }
@@ -86,12 +86,11 @@ export default function StockRequestDetail({
     if (busy) return
     setBusy(true)
     setError(null)
-    setStatusMessage('')
     try {
       const updated = await onApprove(requestId, request.version)
       setRequest(updated)
       setRejecting(false)
-      setStatusMessage(`Đã phê duyệt đề xuất ${updated.code} và giữ chỗ toàn phiếu.`)
+      notify(`Đã phê duyệt đề xuất ${updated.code} và giữ chỗ toàn phiếu.`)
       onUpdated?.(updated)
     } catch (err) {
       if (isStale(err)) {
@@ -115,13 +114,12 @@ export default function StockRequestDetail({
     }
     setBusy(true)
     setError(null)
-    setStatusMessage('')
     try {
       const updated = await onReject(requestId, trimmed, request.version)
       setRequest(updated)
       setRejecting(false)
       setReason('')
-      setStatusMessage(`Đã từ chối đề xuất ${updated.code}. Tồn kho được giữ nguyên.`)
+      notify(`Đã từ chối đề xuất ${updated.code}. Tồn kho được giữ nguyên.`)
       onUpdated?.(updated)
     } catch (err) {
       if (isStale(err)) {
@@ -230,11 +228,6 @@ export default function StockRequestDetail({
         </div>
       </header>
 
-      {statusMessage && (
-        <p role="status" className="doc-info-note">
-          {statusMessage}
-        </p>
-      )}
 
       {request.status === 'REJECTED' && request.rejectionReason && (
         <div className="request-rejection-note">

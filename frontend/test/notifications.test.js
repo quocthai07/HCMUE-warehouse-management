@@ -4,6 +4,7 @@ import {
   buildNotifications,
   buildReadHistory,
   fetchNotifications,
+  filterVisibleAlerts,
   mergeAlertHistory,
   mergeUnreadCache,
   pruneSeenKeys,
@@ -125,7 +126,8 @@ test('REQUESTER nhận thông báo chuyển trạng thái và đúng mốc thờ
     receipts: sampleReceipts,
   })
   const keys = alerts.map(a => a.key)
-  assert.equal(keys.length, 4)
+  assert.equal(keys.length, 5)
+  assert.ok(keys.some(k => k.startsWith('req-1-PENDING-')), 'người yêu cầu thấy cả phiếu vừa gửi')
   assert.ok(keys.some(k => k.startsWith('req-2-APPROVED-waiting-')))
   assert.ok(keys.some(k => k.startsWith('req-3-APPROVED-issued-21-')))
   assert.ok(keys.some(k => k.startsWith('req-4-REJECTED-')))
@@ -215,40 +217,33 @@ test('2.4: cảnh báo tồn thấp theo đợt (5 -> 4 -> 12 -> 5) không spam 
   assert.equal(step4.episodesBySku['LY-SU'], 2)
 })
 
-test('2.2 & 2.7: REQUESTER chỉ gọi /api/requests; STAFF không gọi N+1 /api/issues và giữ cache khi 1 nguồn lỗi', async t => {
+test('Chuông đọc thông báo theo quyền, giữ dữ liệu khi một nguồn lỗi và không gọi riêng từng phiếu', async t => {
   fakeBrowser(t)
   const urls = []
+  const event = { id: 5, entityType: 'STOCK_RECEIPT', action: 'REQUEST_INFO', entityId: 31, reason: 'Thiếu số hóa đơn', occurredAt: '2026-12-18T03:20:00Z' }
   t.mock.method(globalThis, 'fetch', async url => {
     urls.push(url)
-    if (url === '/api/requests') {
-      return Response.json(sampleRequests.map(r => ({ ...r, lines: [] })))
-    }
-    if (url === '/api/inventory') {
-      return Response.json(sampleItems)
-    }
-    if (url === '/api/receipts') {
-      return new Response(JSON.stringify({ title: 'Lỗi tạm thời' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
-    }
-    throw new Error('Unexpected URL: ' + url)
+    if (url === '/api/requests') return Response.json(sampleRequests.map(r => ({ ...r, lines: [] })))
+    if (url === '/api/inventory') return Response.json(sampleItems)
+    if (url.startsWith('/api/notifications')) return Response.json({ items: [event] })
+    throw new Error('URL lạ ' + url)
   })
-
-  // REQUESTER chỉ gọi 1 API duy nhất: /api/requests
-  const reqRes = await fetchNotifications({ role: 'REQUESTER', userId: 10 })
-  assert.deepEqual(urls, ['/api/requests'])
-  assert.equal(reqRes.warning, '')
-
-  // STAFF gọi đúng 3 API (/inventory, /requests, /receipts), không gọi /api/issues/{id},
-  // và giữ lại phiếu nhập từ cache cũ khi /api/receipts lỗi 500.
+  const requester = await fetchNotifications({ role: 'REQUESTER', userId: 10 })
+  assert.deepEqual(urls, ['/api/notifications?page=1&pageSize=50', '/api/requests'])
+  assert.ok(requester.alerts.every(a => a.page === 'requests'))
   urls.length = 0
-  const staffRes = await fetchNotifications({
-    role: 'MANAGER',
-    userId: 3,
-    cache: { receipts: sampleReceipts },
-  })
-  assert.deepEqual(urls.sort(), ['/api/inventory', '/api/receipts', '/api/requests'])
-  assert.ok(staffRes.alerts.some(a => a.key.startsWith('receipt-31-PENDING-')))
-  assert.ok(staffRes.alerts.some(a => a.key.startsWith('issue-21-PENDING-')))
-  assert.match(staffRes.warning, /Phiếu nhập kho/)
+  const clerk = await fetchNotifications({ role: 'CLERK', userId: 3 })
+  assert.deepEqual(urls, ['/api/notifications?page=1&pageSize=50', '/api/inventory'])
+  assert.equal(clerk.alerts[0].note, event.reason)
+  assert.equal(clerk.alerts[0].page, 'receipts')
+  assert.equal(clerk.alerts[0].mode, '31')
+  assert.ok(filterVisibleAlerts(clerk.nextCache, { role: 'CLERK', id: 3 })(clerk.alerts[0]))
+  globalThis.fetch.mock.mockImplementation(async url => url.includes('inventory')
+    ? Response.json([], { status: 500 }) : Response.json({ items: [event] }))
+  const partial = await fetchNotifications({ role: 'CLERK', userId: 3, cache: clerk.nextCache })
+  assert.equal(partial.inventoryLoaded, false)
+  assert.match(partial.warning, /tồn kho/)
+  assert.ok(partial.alerts.some(a => a.code === 'GIFT-01'))
 })
 
 test('2.8: saveSeenKeys và lịch sử đọc hợp nhất dữ liệu mới nhất trong localStorage giữa 2 tab', t => {
@@ -268,4 +263,41 @@ test('2.8: saveSeenKeys và lịch sử đọc hợp nhất dữ liệu mới nh
   const h2 = mergeAlertHistory(h1, [second, first], 2000)
   const combined = buildReadHistory([activeOldSeen], new Set(['req-1-PENDING', 'issue-21-PENDING', 'low-GIFT-01-ep1']), h2)
   assert.deepEqual(combined.map(x => x.key), ['issue-21-PENDING', 'req-1-PENDING', 'low-GIFT-01-ep1'])
+})
+
+test('Khi quản lý duyệt xuất, chủ đề nghị nhận thông báo mới và mở đúng đề nghị', () => {
+  const request = sampleRequests[2]
+  const alerts = issue => buildNotifications({ role: 'REQUESTER', userId: 10, requests: [issue] })
+  const [preparing] = alerts(request)
+  const issueApprovedAt = '2026-12-16T10:45:12Z'
+  const ready = { ...request, issueStatus: 'READY', issueApprovedAt }
+  const [notice] = alerts(ready)
+  assert.notEqual(notice.key, preparing.key)
+  assert.equal(notice.at, Date.parse(issueApprovedAt))
+  assert.match(notice.note, /sẵn sàng bàn giao/)
+  assert.equal(notice.page, 'requests')
+  assert.equal(notice.mode, String(request.id))
+  assert.deepEqual(alerts({ ...ready, requesterId: 45 }), [])
+})
+
+test('Thông báo nhập dùng supplierName và deliveryNote từ StockReceiptDto', () => {
+  const receipt = { id: 15, code: 'PN-0015', supplierName: 'Gốm sứ', deliveryNote: 'GH-15', lines: [] }
+  for (const [role, status] of [['MANAGER', 'PENDING'], ['CLERK', 'APPROVED'], ['CLERK', 'REJECTED']]) {
+    const [row] = buildNotifications({ role, receipts: [{ ...receipt, status, rejectionReason: 'Sai số lượng' }] })
+    assert.equal(row.title, 'Gốm sứ')
+    assert.ok(row.note.includes(status === 'REJECTED' ? 'Sai số lượng' : 'GH-15'))
+    assert.equal(row.mode, '15')
+    assert.equal(row.page, 'receipts')
+  }
+})
+
+test('Lọc lại lịch sử theo phiên và quyền đọc hiện hành trước khi hiển thị', () => {
+  const data = { requests: sampleRequests, receipts: sampleReceipts, items: sampleItems }
+  const manager = buildNotifications({ ...data, role: 'MANAGER', userId: 3 })
+  const visible = filterVisibleAlerts(data, { role: 'REQUESTER', id: 10 })
+  assert.deepEqual(manager.filter(visible), [])
+  assert.equal(visible({ page: 'requests', mode: '6' }), false)
+  assert.equal(visible({ page: 'requests', mode: '1' }), true)
+  assert.equal(visible({ page: 'receipts', mode: '31' }), false)
+  assert.equal(filterVisibleAlerts({}, { role: 'MANAGER', id: 3 })(manager[0]), false)
 })

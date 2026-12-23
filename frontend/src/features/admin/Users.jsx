@@ -4,7 +4,7 @@ import Icon from '../../Icon.jsx'
 import Modal from '../../Modal.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import Pager from '../../Pager.jsx'
-import { listUsers, saveUser, setUserStatus, userBody, userProblem } from './adminApi.js'
+import { getUser, listUsers, saveUser, setUserStatus, userBody, userProblem } from './adminApi.js'
 import '../requests/requests.css'
 import './admin.css'
 
@@ -16,15 +16,27 @@ const toDraft = user => ({
 })
 
 // Quản lý kho · 06 · Quản trị người dùng: danh sách bên trái, hồ sơ bên phải.
-export default function Users({ user: me, navigate }) {
+export default function Users({ user: me, navigate, initialId }) {
   const [filters, setFilters] = useState({ query: '', role: '', isActive: '', page: 1 })
   const [data, setData] = useState(null)
   const [reload, setReload] = useState(0)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [opening, setOpening] = useState(/^[1-9]\d{0,18}$/.test(initialId ?? ''))
+  const [lookupError, setLookupError] = useState('')
   const [selected, setSelected] = useState(null)
   const [creating, setCreating] = useState(false)
   const [toggling, setToggling] = useState(false)
+
+  useEffect(() => {
+    if (!opening) return
+    const controller = new AbortController()
+    getUser(initialId, AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]))
+      .then(profile => { if (!controller.signal.aborted) setSelected(profile) })
+      .catch(err => { if (!controller.signal.aborted) setLookupError(err.message) })
+      .finally(() => { if (!controller.signal.aborted) setOpening(false) })
+    return () => controller.abort()
+  }, [initialId, opening])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -37,10 +49,10 @@ export default function Users({ user: me, navigate }) {
     return () => { clearTimeout(timer); controller.abort() }
   }, [filters, reload])
 
-  const filter = key => event => { setFilters({ ...filters, [key]: event.target.value, page: 1 }); setSelected(null) }
-  const pick = user => { setSelected(user); setCreating(false); setNotice('') }
+  const filter = key => event => { setLookupError(''); setOpening(false); setFilters({ ...filters, [key]: event.target.value, page: 1 }); setSelected(null) }
+  const pick = user => { setOpening(false); setLookupError(''); setSelected(user); setCreating(false); setNotice('') }
   // Tài khoản vừa lưu có thể không còn khớp bộ lọc nhưng vẫn giữ trên màn hình.
-  const current = creating ? null : selected ?? data?.items[0]
+  const current = creating || opening || lookupError ? null : selected ?? data?.items[0]
 
   function saved(user, message) {
     setSelected(user); setCreating(false); setToggling(false); setNotice(message)
@@ -49,7 +61,7 @@ export default function Users({ user: me, navigate }) {
 
   return <div className="document-page">
     <PageHeader title="Quản trị người dùng" note={data ? `${data.total} tài khoản trong danh sách` : 'Tài khoản và hồ sơ vai trò'}>
-      <button className="btn btn-primary" onClick={() => { setCreating(true); setNotice('') }}><Icon name="plus" size={18} />Thêm người dùng</button>
+      <button className="btn btn-primary" onClick={() => { setOpening(false); setLookupError(''); setCreating(true); setNotice('') }}><Icon name="plus" size={18} />Thêm người dùng</button>
     </PageHeader>
     {notice && <p className="notice success" role="status">{notice}</p>}
     <div className="request-split">
@@ -78,8 +90,10 @@ export default function Users({ user: me, navigate }) {
         {data && <Pager data={data} label="tài khoản" onPage={page => { setFilters({ ...filters, page }); setSelected(null) }} />}
       </section>
 
+      {opening && <p className="empty-state">Đang tải hồ sơ…</p>}
+      {lookupError && <p className="error-banner" role="alert">{lookupError}</p>}
       {(creating || current) && <UserForm key={creating ? 'new' : JSON.stringify(current)} user={current} onCancel={() => setCreating(false)}
-        onSaved={saved} onToggle={() => { setNotice(''); setToggling(true) }} onPermissions={() => navigate('permissions')} />}
+        onSaved={saved} onToggle={() => { setNotice(''); setToggling(true) }} onPermissions={() => navigate('permissions', current?.role)} />}
     </div>
     {toggling && current && <UserStatusDialog user={current} self={current.id === me.id} onClose={() => setToggling(false)} onSaved={saved} />}
   </div>

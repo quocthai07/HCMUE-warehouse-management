@@ -38,3 +38,4 @@
 }
 .sidebar-foot .nav-link { width: 100%; background: transparent; border: 0; text-align: left; }
 .sidebar-foot .nav-link:hover { background: #ffffff12; }
+.login-notice.success { background: #e3f5ec; color: #17694c; }

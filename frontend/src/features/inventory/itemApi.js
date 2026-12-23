@@ -36,6 +36,12 @@ export const deactivateItem = async (sku, reason) =>
 export const reactivateItem = async (sku, reason) =>
   checked(await request(itemPath(sku) + '/reactivate', { method: 'POST', body: { reason }, messages }))
 
+// 204: xóa hẳn. Nếu đã phát sinh tồn hoặc chứng từ, API trả mặt hàng ngưng áp dụng.
+export async function deleteItem(sku) {
+  const result = await request(itemPath(sku), { method: 'DELETE' })
+  return result === null ? null : checked(result)
+}
+
 /** Kiểm tra phía trình duyệt, cùng quy tắc với ItemService. Trả thông báo lỗi đầu tiên hoặc ''. */
 export function itemProblem({ sku, name, categoryId, unit, specification, minimumStock, reason }, creating) {
   if (creating && !/^[A-Z0-9][A-Z0-9-]{0,31}$/.test(String(sku ?? '').trim().toUpperCase())) {

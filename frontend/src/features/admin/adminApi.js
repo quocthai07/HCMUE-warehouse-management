@@ -15,6 +15,7 @@ async function readPage(path, params, signal) {
 const messages = { 404: 'Không tìm thấy tài khoản.', 409: 'Không thể lưu tài khoản do xung đột dữ liệu.' }
 
 export const listUsers = ({ query, role, isActive, page }, signal) => readPage('/users', { query, role, isActive, page }, signal)
+export const getUser = (id, signal) => request('/users/' + encodeURIComponent(id), { signal, messages })
 export const saveUser = (id, body) =>
   request(id ? '/users/' + id : '/users', { method: id ? 'PUT' : 'POST', body, messages })
 export const setUserStatus = (id, isActive, reason) =>
