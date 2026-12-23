@@ -4,7 +4,7 @@ import Icon from './Icon.jsx'
 import InventoryPage from './InventoryPage.jsx'
 import LoginPage from './LoginPage.jsx'
 import Modal from './Modal.jsx'
-import { alertKeys, countUnseen, markSeen, pickAlerts } from './alerts.js'
+import { alertKeys, countUnseen, listNotifications, markSeen, notificationText, pickAlerts } from './alerts.js'
 import Overview from './Overview.jsx'
 import ClerkOverview from './ClerkOverview.jsx'
 import ServerIssues from './features/issues/ServerIssues.jsx'
@@ -12,12 +12,14 @@ import ServerReceipts from './features/receipts/ServerReceipts.jsx'
 import ServerRequests from './features/requests/ServerRequests.jsx'
 import Stocktake from './features/stocktake/Stocktake.jsx'
 import ChangePassword from './ChangePassword.jsx'
-import { Permissions, Users } from './features/admin/AdminPages.jsx'
+import { Permissions } from './features/admin/AdminPages.jsx'
+import AuditLog from './features/admin/AuditLog.jsx'
 import ManagerOverview from './features/admin/ManagerOverview.jsx'
 import PricedDocumentForm from './features/admin/PricedDocumentForm.jsx'
 import Suppliers from './features/admin/Suppliers.jsx'
+import Users from './features/admin/Users.jsx'
 import { listRequests } from './features/requests/requestApi.js'
-import { REQUEST_STATUS_LABELS } from './features/requests/requestFormat.js'
+import { REQUEST_STATUS_LABELS, formatTime } from './features/requests/requestFormat.js'
 import './documents.css'
 import './session.css'
 
@@ -36,6 +38,7 @@ const pages = {
   suppliers: { label: 'Nhà cung cấp', icon: 'warehouse', roles: ['MANAGER'] },
   users: { label: 'Người dùng', icon: 'users', roles: ['MANAGER'], account: true },
   permissions: { label: 'Cấp quyền', icon: 'shield', roles: ['MANAGER'], account: true },
+  audit: { label: 'Nhật ký', icon: 'history', roles: ['MANAGER'], account: true },
   password: { label: 'Đổi mật khẩu', icon: 'lock', roles: ALL, account: true },
 }
 
@@ -81,19 +84,25 @@ export default function App() {
     setSession({ status: 'anonymous', user: null, notice })
   }
 
+  function passwordChanged() {
+    window.location.hash = ''
+    setSession({ status: 'anonymous', user: null, notice: 'Đã đổi mật khẩu. Vui lòng đăng nhập lại bằng mật khẩu mới.' })
+  }
+
   if (session.status === 'checking') return <main className="empty-state">Đang kiểm tra phiên đăng nhập…</main>
   if (session.status === 'anonymous') {
     return <LoginPage notice={session.notice} onLogin={user => setSession({ status: 'ready', user, notice: '' })} />
   }
-  return <Workspace key={session.user.id} user={session.user} onLogout={signOut} />
+  return <Workspace key={session.user.id} user={session.user} onLogout={signOut} onPasswordChanged={passwordChanged} />
 }
 
-function Workspace({ user, onLogout }) {
+function Workspace({ user, onLogout, onPasswordChanged }) {
   const [route, setRoute] = useState(readRoute)
   const [dialog, setDialog] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [unseen, setUnseen] = useState(0)
+  const [visit, setVisit] = useState(0)
   const page = pages[route.page].roles.includes(user.role) ? route.page : 'dashboard'
   const info = pages[page]
 
@@ -119,7 +128,7 @@ function Workspace({ user, onLogout }) {
     window.scrollTo(0, 0)
   }, [info.label, route.mode])
 
-  // Chấm đỏ trên chuông: tải lại khi chuyển trang (vd. vừa lập đề xuất), khi quay lại thẻ, và mỗi 30 giây
+  // Chấm đỏ trên chuông: tải lại khi chuyển trang, khi quay lại thẻ, và mỗi 30 giây
   // vì ba vai trò thường mở song song ở ba thẻ.
   useEffect(() => {
     let controller
@@ -128,9 +137,9 @@ function Workspace({ user, onLogout }) {
       controller?.abort()
       controller = new AbortController()
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
-      Promise.all([readInventory(signal), listRequests(signal)])
-        .then(([items, requests]) => {
-          if (!signal.aborted) setUnseen(countUnseen(alertKeys(pickAlerts({ items, requests }, user.role, user.id)), user.id))
+      Promise.all([readInventory(signal), listNotifications(signal)])
+        .then(([items, notifications]) => {
+          if (!signal.aborted) setUnseen(countUnseen(alertKeys(pickAlerts({ items, notifications }, user.role)), user.id))
         })
         .catch(() => {}) // Lỗi mạng sẽ hiện khi người dùng mở danh sách thông báo.
     }
@@ -154,6 +163,12 @@ function Workspace({ user, onLogout }) {
     setExpanded(false)
     setDialog('')
   }, [])
+
+  // Phiếu trong thông báo có thể chính là phiếu đang mở: dựng lại trang để đọc trạng thái mới.
+  const openDocument = useCallback((nextPage, mode) => {
+    navigate(nextPage, mode)
+    setVisit(value => value + 1)
+  }, [navigate])
 
   async function signOut() {
     setSigningOut(true)
@@ -181,7 +196,7 @@ function Workspace({ user, onLogout }) {
             <span className="profile-info">{user.username}<small>{ROLE_LABELS[user.role]}</small></span>
           </div>
         </header>
-        <main id="main-content" className="workspace-content" tabIndex={-1}>
+        <main key={visit} id="main-content" className="workspace-content" tabIndex={-1}>
           {page === 'dashboard' ? (user.role === 'CLERK' ? <ClerkOverview navigate={navigate} /> : user.role === 'MANAGER' ? <ManagerOverview navigate={navigate} /> : <Overview navigate={navigate} />)
             : user.role === 'MANAGER' && route.mode === 'new' && (page === 'receipts' || page === 'issues')
               ? <PricedDocumentForm key={page} type={page.slice(0, -1)} user={user} onBack={() => navigate(page)} />
@@ -190,14 +205,15 @@ function Workspace({ user, onLogout }) {
             : page === 'requests' ? <ServerRequests role={user.role} username={user.username} mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('issues', String(issueId))} onCreateIssue={request => navigate('issues', 'from-' + request.id)} />
             : page === 'receipts' ? <ServerReceipts role={user.role} mode={route.mode} navigate={navigate} />
             : page === 'stocktake' ? <Stocktake mode={route.mode} navigate={navigate} />
-            : page === 'password' ? <ChangePassword user={user} />
+            : page === 'password' ? <ChangePassword user={user} onChanged={onPasswordChanged} />
             : page === 'suppliers' ? <Suppliers />
             : page === 'users' ? <Users user={user} navigate={navigate} />
             : page === 'permissions' ? <Permissions />
+            : page === 'audit' ? <AuditLog />
             : <ServerIssues role={user.role} mode={route.mode} navigate={navigate} />}
         </main>
       </div>
-      {dialog && <Lookup key={dialog} type={dialog} role={user.role} userId={user.id} navigate={navigate} onClose={() => setDialog('')}
+      {dialog && <Lookup key={dialog} type={dialog} role={user.role} navigate={navigate} openDocument={openDocument} onClose={() => setDialog('')}
         onSeen={seeAlerts} />}
     </div>
   )
@@ -240,8 +256,8 @@ function Sidebar({ role, current, expanded, onClose, onLogout, signingOut }) {
   </>
 }
 
-// Tìm nhanh (Ctrl K) và Thông báo dùng chung dữ liệu tồn kho và BM02 trong phạm vi vai trò.
-function Lookup({ type, role, userId, navigate, onClose, onSeen }) {
+// Tìm nhanh (Ctrl K) tra tồn kho và BM02; Thông báo gồm việc trên các phiếu và tồn thấp, đều trong phạm vi vai trò.
+function Lookup({ type, role, navigate, openDocument, onClose, onSeen }) {
   const [search, setSearch] = useState('')
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -250,31 +266,36 @@ function Lookup({ type, role, userId, navigate, onClose, onSeen }) {
   useEffect(() => {
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
-    Promise.all([readInventory(signal), listRequests(signal)])
-      .then(([items, requests]) => { if (!controller.signal.aborted) setData({ items, requests }) })
+    Promise.all([readInventory(signal), alerts ? listNotifications(signal) : listRequests(signal)])
+      .then(([items, entries]) => { if (!controller.signal.aborted) setData(alerts ? pickAlerts({ items, notifications: entries }, role) : { items, requests: entries }) })
       .catch(err => { if (!controller.signal.aborted) setError(err.message) })
     return () => controller.abort()
-  }, [])
+  }, [alerts, role])
 
   useEffect(() => {
-    if (alerts && data) onSeen(alertKeys(pickAlerts(data, role, userId)))
-  }, [alerts, data, role, userId, onSeen])
+    if (alerts && data) onSeen(alertKeys(data))
+  }, [alerts, data, onSeen])
 
   let rows = []
   if (data) {
-    const shown = alerts ? pickAlerts(data, role, userId) : data
-    const items = shown.items.map(item => ({
+    const items = data.items.map(item => ({
         key: 'sku-' + item.sku, icon: 'box', title: item.name, code: item.sku,
         note: alerts ? `Tồn thấp · còn ${item.onHand} ${item.unit}, ngưỡng ${item.minimumStock}` : `${item.category} · khả dụng ${item.available}`,
         go: () => navigate('inventory', 'sku-' + item.sku),
       }))
-    const requests = shown.requests.map(request => ({
+    const documents = alerts ? data.notifications.map(entry => {
+      const { page, mode, code, title, reason } = notificationText(entry)
+      return {
+        key: 'event-' + entry.id, icon: pages[page].icon, title, code,
+        note: formatTime(entry.occurredAt) + (reason ? ' · ' + reason : ''), go: () => openDocument(page, mode),
+      }
+    }) : data.requests.map(request => ({
       key: request.code, icon: 'request', title: request.purpose, code: request.code,
       note: `${REQUEST_STATUS_LABELS[request.status] ?? request.status} · ${request.receiver}`,
       go: () => navigate('requests', String(request.id)),
     }))
     const text = search.trim().toLowerCase()
-    rows = [...requests, ...items].filter(row => (row.code + ' ' + row.title + ' ' + row.note).toLowerCase().includes(text))
+    rows = [...documents, ...items].filter(row => (row.code + ' ' + row.title + ' ' + row.note).toLowerCase().includes(text))
   }
 
   return <Modal title={alerts ? 'Thông báo' : 'Tìm kiếm nhanh'} onClose={onClose}>

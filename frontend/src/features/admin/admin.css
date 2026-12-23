@@ -16,6 +16,7 @@
 .permission-table input { width: 20px; height: 20px; accent-color: var(--primary); }
 
 .password-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 24px; align-items: start; }
+.password-layout .field { max-width: none; }
 .password-side { display: grid; gap: 16px; }
 .password-account { display: flex; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .password-account b { display: block; }
@@ -30,3 +31,12 @@
 @media print {
   .sidebar, .topbar, .page-actions, .notice, .priced-form .table-link { display: none !important; }
 }
+
+.audit-actions { align-self: end; }
+.app-dialog > .muted + .table-scroll { margin-top: 12px; }
+.table-scroll + .request-toolbar { margin-top: 16px; }
+.audit-changes th[scope="row"] { font-weight: 500; text-align: left; }
+.audit-changes td { overflow-wrap: anywhere; }
+.audit-changes .changed { background: #fff8e8; }
+.audit-changes .changed td:last-child { font-weight: 600; }
+.user-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

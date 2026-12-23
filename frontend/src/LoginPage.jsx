@@ -74,7 +74,7 @@ export default function LoginPage({ onLogin, notice }) {
               name="username"
               autoComplete="username"
               required
-              maxLength={40}
+              maxLength={50}
               value={username}
               onChange={event => setUsername(event.target.value)}
               autoFocus={!username}

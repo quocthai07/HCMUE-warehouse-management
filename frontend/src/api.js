@@ -133,6 +133,23 @@ export async function logout() {
   }
 }
 
+/** Mật khẩu mới theo quy tắc của máy chủ. Trả thông báo lỗi hoặc ''. */
+export const newPasswordProblem = password =>
+  password.length < 8 || password.length > 128 || !password.trim() ? 'Mật khẩu cần từ 8 đến 128 ký tự.' : ''
+
+export function passwordProblem({ current, next, confirm }) {
+  if (!current) return 'Vui lòng nhập mật khẩu hiện tại.'
+  if (newPasswordProblem(next)) return newPasswordProblem(next)
+  if (next === current) return 'Mật khẩu mới phải khác mật khẩu hiện tại.'
+  return next === confirm ? '' : 'Phần xác nhận không khớp mật khẩu mới.'
+}
+
+/** Máy chủ thu hồi mọi token cũ khi đổi xong nên phiên ở thẻ này cũng bị xóa. */
+export async function changePassword(currentPassword, newPassword) {
+  await request('/auth/change-password', { method: 'POST', body: { currentPassword, newPassword } })
+  clearSession()
+}
+
 export async function readInventory(signal) {
   const data = await request('/inventory', { signal })
   if (!Array.isArray(data)) throw new Error('Phản hồi tồn kho không đúng định dạng.')
