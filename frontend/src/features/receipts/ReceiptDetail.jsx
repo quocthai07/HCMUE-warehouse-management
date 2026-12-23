@@ -1,3 +1,4 @@
+import { useActionFeedback } from '../../useActionFeedback.js'
 import { useEffect, useState } from 'react'
 import { isStale } from '../../api.js'
 import Icon from '../../Icon.jsx'
@@ -17,7 +18,7 @@ const blankReconcile = () => ({ contactName: '', occurredAt: '', outcome: '', ac
 export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
   const [receipt, setReceipt] = useState(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useActionFeedback()
   const [busy, setBusy] = useState(true)
   const [deciding, setDeciding] = useState(null)
   const [reason, setReason] = useState('')
@@ -37,18 +38,21 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
   function updated(next, message) {
     setReceipt(next)
     setDeciding(null); setReason(''); setReconciling(false); setReconcile(blankReconcile()); setEditing(false)
-    setNotice(message)
+    notify(message)
     onUpdated?.()
   }
 
   async function act(run, message) {
-    setBusy(true); setError(''); setNotice('')
+    setBusy(true); setError('')
     try {
       const next = await run()
       updated(next, message(next))
     } catch (err) {
       setError(err.message)
-      if (isStale(err)) getReceipt(receiptId).then(setReceipt).catch(() => {})
+      if (isStale(err)) {
+        setDeciding(null); setReason(''); setReconciling(false)
+        try { setReceipt(await getReceipt(receiptId)) } catch { setReceipt(null) }
+      }
     } finally {
       setBusy(false)
     }
@@ -122,9 +126,8 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
         <span role="status" className={'badge ' + receipt.status.toLowerCase()}>{RECEIPT_STATUS_LABELS[receipt.status]}</span>
       </div>
 
-      {notice && <p className="notice success" role="status">{notice}</p>}
       {error && <p className="error-banner" role="alert">{error}</p>}
-      {decision && <form className="request-filters" onSubmit={event => {
+      {canReview && decision && <form className="request-filters" onSubmit={event => {
         event.preventDefault()
         if (!reason.trim()) { setError(`Vui lòng nhập ${decision.label.toLowerCase()}.`); return }
         act(() => decision.run(receipt.id, reason.trim(), receipt.version), decision.done)
@@ -161,7 +164,7 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
 
     {(reconciling || receipt.reconciliations.length > 0) && <section className="panel request-panel">
       <div className="panel-heading"><h2>Biên bản đối soát nhà cung cấp</h2></div>
-      {reconciling && <form className="form-grid" onSubmit={submitReconcile} noValidate>
+      {canReconcile && reconciling && <form className="form-grid" onSubmit={submitReconcile} noValidate>
         <label className="field">Người đại diện NCC *
           <input value={reconcile.contactName} onChange={editReconcile('contactName')} maxLength={120} disabled={busy} required />
         </label>

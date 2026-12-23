@@ -11,7 +11,7 @@ const longDate = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone:
 const two = number => String(number).padStart(2, '0')
 
 // Người yêu cầu · 01 · Tổng quan: số đề nghị theo trạng thái, đề nghị gần đây và lối tắt tra cứu tồn.
-export default function Overview({ navigate }) {
+export default function Overview({ navigate, revision }) {
   const [requests, setRequests] = useState(null)
   const [error, setError] = useState(null)
   const [today] = useState(() => longDate.format(new Date()))
@@ -19,10 +19,10 @@ export default function Overview({ navigate }) {
   useEffect(() => {
     const controller = new AbortController()
     listRequests(AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]))
-      .then(data => { if (!controller.signal.aborted) setRequests(data) })
+      .then(data => { if (!controller.signal.aborted) { setRequests(data); setError(null) } })
       .catch(err => { if (!controller.signal.aborted) setError(err) })
     return () => controller.abort()
-  }, [])
+  }, [revision])
 
   const count = status => (requests ?? []).filter(request => request.status === status).length
   const metrics = [

@@ -1,3 +1,5 @@
+import { useActionFeedback } from '../../useActionFeedback.js'
+import { isStale } from '../../api.js'
 import { useEffect, useState } from 'react'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
@@ -10,6 +12,7 @@ import HandoverForm from './HandoverForm.jsx'
 import './issues.css'
 
 export default function StockIssueDetail({ issueId, role, onBack }) {
+  const notify = useActionFeedback()
   const [issue, setIssue] = useState(null)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(true)
@@ -42,9 +45,19 @@ export default function StockIssueDetail({ issueId, role, onBack }) {
     setBusy(true)
     setError(null)
     try {
-      setIssue(await action())
+      const next = await action()
+      setIssue(next)
+      const message = {
+        NEEDS_INFO: 'Đã yêu cầu bổ sung', REJECTED: 'Đã từ chối',
+        READY: 'Đã duyệt', COMPLETED: 'Đã bàn giao',
+      }[next.status]
+      notify(message + ' phiếu xuất ' + next.code + '.')
       setDeciding(null); setReason(''); setEditing(false)
     } catch (err) {
+      if (isStale(err)) {
+        setDeciding(null); setReason(''); setChecked(false)
+        try { setIssue(await getIssue(issueId)) } catch { setIssue(null) }
+      }
       setError(err)
     } finally {
       setBusy(false)
@@ -71,7 +84,7 @@ export default function StockIssueDetail({ issueId, role, onBack }) {
     const request = { id: issue.id, code: issue.requestCode, receiver: issue.receiver, department: issue.department,
       lines: issue.lines.map(line => ({ sku: line.sku, name: line.name, quantity: line.approvedQuantity })) }
     return <CreateStockIssueForm request={request} issue={issue} submit={(_, body) => resubmitIssue(issueId, body, issue.version)}
-      onCancel={() => setEditing(false)} onCreated={next => { setIssue(next); setEditing(false) }} />
+      onCancel={() => setEditing(false)} onCreated={next => { setIssue(next); setEditing(false); setError(null); notify('Đã gửi lại phiếu xuất ' + next.code + '.') }} />
   }
 
   const completed = issue.status === 'COMPLETED'
@@ -124,7 +137,7 @@ export default function StockIssueDetail({ issueId, role, onBack }) {
           {busy ? 'Đang duyệt…' : 'Duyệt phiếu xuất'}
         </button>
       </div>}
-      {deciding && <form className="issue-actions" onSubmit={event => {
+      {deciding && issue.status === 'PENDING' && <form className="issue-actions" onSubmit={event => {
         event.preventDefault()
         if (!reason.trim()) return
         run(() => (deciding === 'reject' ? rejectIssue : requestIssueInfo)(issueId, reason.trim(), issue.version))

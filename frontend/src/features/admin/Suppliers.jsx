@@ -1,3 +1,4 @@
+import { usePrintPreview } from '../../useActionFeedback.js'
 import { useEffect, useState } from 'react'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
@@ -23,6 +24,7 @@ function receiptStats(receipts) {
 
 // Quản lý kho · 05 · Nhà cung cấp: danh sách bên trái, thông tin đối tác bên phải.
 export default function Suppliers() {
+  const print = usePrintPreview()
   const [suppliers, setSuppliers] = useState(null)
   const [stats, setStats] = useState({})
   const [error, setError] = useState('')
@@ -44,19 +46,19 @@ export default function Suppliers() {
   }, [])
 
   const text = search.trim().toLowerCase()
-  const shown = (suppliers ?? []).filter(row => `${row.code} ${row.name} ${row.phone ?? ''}`.toLowerCase().includes(text))
-  const supplier = creating ? null : suppliers?.find(row => row.id === selected) ?? shown[0]
+  const shown = (suppliers ?? []).filter(row => `${row.code} ${row.name} ${row.contactName} ${row.phone ?? ''}`.toLowerCase().includes(text))
+  const supplier = creating ? null : shown.find(row => row.id === selected) ?? shown[0]
   const active = suppliers?.filter(row => row.isActive).length ?? 0
 
   function saved(next, message) {
     setSuppliers(list => (list.some(row => row.id === next.id) ? list.map(row => (row.id === next.id ? next : row)) : [...list, next]))
-    setSelected(next.id); setCreating(false); setError(''); setNotice(message)
+    setSearch(''); setSelected(next.id); setCreating(false); setError(''); setNotice(message)
   }
   const pick = id => { setSelected(id); setCreating(false); setNotice(''); setError('') }
 
   return <div className="document-page">
     <PageHeader title="Nhà cung cấp" note={suppliers ? `${suppliers.length} nhà cung cấp · ${active} đang hợp tác` : 'Đang tải danh sách…'}>
-      <button className="btn btn-secondary" onClick={() => window.print()}><Icon name="report" size={18} />In danh sách</button>
+      <button className="btn btn-secondary" onClick={print} disabled={!shown.length}><Icon name="report" size={18} />In danh sách</button>
       <button className="btn btn-primary" disabled={!suppliers} onClick={() => { setCreating(true); setNotice(''); setError('') }}>
         <Icon name="plus" size={18} />Thêm nhà cung cấp</button>
     </PageHeader>

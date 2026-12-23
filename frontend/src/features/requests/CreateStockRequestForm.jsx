@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react'
-import { createRequest, listInventory } from './requestApi.js'
+import { createRequest, listInventory, listRequesters } from './requestApi.js'
 import { lineProblems, vietnamToday } from './requestFormat.js'
 import { newRequestKey } from '../../api.js'
+import { usePrintPreview } from '../../useActionFeedback.js'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import RequestError from './RequestError.jsx'
 import './requests.css'
 
 const blankLine = () => ({ sku: '', quantity: '' })
-// shortcut: API chỉ nhận đề nghị do chính người yêu cầu gửi; mở nút khi backend cho thủ kho lập hộ.
-const PROXY_UNSUPPORTED = 'Máy chủ chưa hỗ trợ thủ kho lập đề nghị hộ. Người yêu cầu cần tự gửi đề nghị từ tài khoản của mình.'
 
 export default function CreateStockRequestForm({
   items: providedItems,
@@ -21,6 +20,11 @@ export default function CreateStockRequestForm({
   requester = '',
 }) {
   const today = vietnamToday()
+  const print = usePrintPreview()
+  const [requesters, setRequesters] = useState(null)
+  const [requesterId, setRequesterId] = useState('')
+  const [peopleError, setPeopleError] = useState('')
+  const [retryPeople, setRetryPeople] = useState(0)
   const [fetchedInventory, setFetchedInventory] = useState([])
   const [inventoryReload, setInventoryReload] = useState(0)
   const [loadedReload, setLoadedReload] = useState(-1)
@@ -33,6 +37,23 @@ export default function CreateStockRequestForm({
   const [clientRequestId] = useState(newRequestKey)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!proxy) return
+    const controller = new AbortController()
+    listRequesters(AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]))
+      .then(data => { if (!controller.signal.aborted) setRequesters(data) })
+      .catch(err => { if (!controller.signal.aborted) setPeopleError(err.message) })
+    return () => controller.abort()
+  }, [proxy, retryPeople])
+
+  function chooseRequester(id) {
+    const selected = requesters.find(person => String(person.id) === id)
+    setRequesterId(id)
+    setDepartment(selected?.department ?? '')
+    setReceiver(selected?.fullName ?? '')
+    setError(null)
+  }
 
   const hasProvidedItems = Array.isArray(providedItems)
   const inventoryLoading = !hasProvidedItems && loadedReload !== inventoryReload
@@ -94,7 +115,7 @@ export default function CreateStockRequestForm({
 
   async function handleSubmit(event) {
     event.preventDefault()
-    if (busy || inventoryLoading || emptyCatalog || proxy) return
+    if (busy || inventoryLoading || emptyCatalog || (proxy && !requesterId)) return
     setError(null)
 
     const trimmedDepartment = department.trim()
@@ -148,6 +169,9 @@ export default function CreateStockRequestForm({
       return
     }
 
+    // POST /requests chỉ dành cho REQUESTER. Thủ kho có thể in bản nháp để đối chiếu.
+    if (proxy) { print(); return }
+
     setBusy(true)
     try {
       const created = await submit({
@@ -181,27 +205,32 @@ export default function CreateStockRequestForm({
   )
 
   return (
-    <form className="document-page" onSubmit={handleSubmit}>
+    <form className={'document-page' + (proxy ? ' proxy-request' : '')} onSubmit={handleSubmit}>
       <PageHeader title="Lập đề nghị cấp quà"
-        note={proxy ? 'BM02 · Thủ kho ghi nhận đề nghị thay người yêu cầu' : 'BM02 · Gửi đề nghị cấp phát quà lưu niệm cho Quản lý kho'}>
+        note={proxy ? 'BM02 · Bản nháp do thủ kho lập hộ' : 'BM02 · Gửi đề nghị cấp phát quà lưu niệm cho Quản lý kho'}>
         {onCancel && <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>Hủy</button>}
-        <button type="submit" className="btn btn-primary" disabled={locked || proxy || short} title={proxy ? PROXY_UNSUPPORTED : undefined}>
-          <Icon name="upload" size={18} />
-          {busy ? 'Đang gửi…' : inventoryLoading ? 'Đang tải tồn kho…' : 'Gửi đề nghị'}
+        <button type="submit" className="btn btn-primary" disabled={locked || short || (proxy && (!requesterId || !useCatalog))}>
+          <Icon name={proxy ? 'report' : 'upload'} size={18} />
+          {busy ? 'Đang gửi…' : inventoryLoading ? 'Đang tải tồn kho…' : proxy ? 'In bản nháp' : 'Gửi đề nghị'}
         </button>
       </PageHeader>
 
       <section className="panel">
         <h2>Thông tin đề nghị</h2>
+        {peopleError && <p role="alert" className="error-banner">{peopleError} <button className="table-link" type="button"
+          onClick={() => { setPeopleError(''); setRetryPeople(n => n + 1) }}>Thử lại</button></p>}
         <div className="form-grid">
           {proxy ? <label className="field">Người yêu cầu *
-            <select disabled><option>Chưa có danh sách người yêu cầu</option></select>
+            <select value={requesterId} required disabled={!requesters?.length} onChange={e => chooseRequester(e.target.value)}>
+              <option value="">{peopleError ? 'Không tải được danh sách' : !requesters ? 'Đang tải…' : requesters.length ? 'Chọn người yêu cầu' : 'Chưa có người yêu cầu hoạt động'}</option>
+              {requesters?.map(person => <option value={person.id} key={person.id}>{person.fullName} · {person.department}</option>)}
+            </select>
           </label> : requester && <label className="field">Người yêu cầu *<input disabled value={requester} /></label>}
           {field('Bộ phận *', department, setDepartment, { input: { maxLength: 120, placeholder: 'Ví dụ: Khoa Công nghệ Thông tin' } })}
           {field('Ngày cần hàng *', neededOn, setNeededOn, { input: { type: 'date', min: today } })}
           {field('Người nhận hàng *', receiver, setReceiver, { input: { maxLength: 120, placeholder: 'Ví dụ: Nguyễn Văn Minh' } })}
           {field('Mục đích sử dụng *', purpose, setPurpose, { wide: true, input: { maxLength: 250, placeholder: 'Ví dụ: Quà tặng hội thảo khoa học' } })}
-          {proxy && <label className="field">Người lập hộ<input readOnly value="Thủ kho" /></label>}
+          {proxy && <label className="field">Người lập hộ<input readOnly value={requester} /></label>}
         </div>
       </section>
 
@@ -290,17 +319,17 @@ export default function CreateStockRequestForm({
 
         <div className="request-lines-summary">
           <b>{lines.length} dòng hàng · {units} sản phẩm</b>
-          {useCatalog && lines.some(line => itemBySku[line.sku.trim()]) && (short
+          {useCatalog && lines.every(line => itemBySku[line.sku.trim()] && Number.isInteger(Number(line.quantity)) && Number(line.quantity) > 0) && (short
             ? <span className="mg-text-danger">Chưa đủ hàng</span>
             : <span className="mg-text-success">Tất cả dòng đủ tồn khả dụng</span>)}
         </div>
         <RequestError error={error} />
       </section>
 
-      {proxy && <p className="notice warning" role="note">{PROXY_UNSUPPORTED}</p>}
+      {proxy && <p className="notice" role="note">Thủ kho có thể in bản nháp. Người yêu cầu cần đăng nhập và gửi đề nghị để quản lý duyệt. Bản nháp chưa giữ chỗ hàng.</p>}
       {short
         ? <p className="notice danger" role="alert">Không thể gửi: cần giảm số lượng {shortLines.map(line => `${line.stock.name.toLowerCase()} xuống tối đa ${line.stock.available}`).join('; ')}. Không phát sinh giữ chỗ.</p>
-        : <p className="notice">Khi gửi thành công, phiếu ở trạng thái Chờ duyệt; tồn thực tế và lượng giữ chỗ chưa thay đổi.</p>}
+        : !proxy && <p className="notice">Khi gửi thành công, phiếu ở trạng thái Chờ duyệt. Tồn thực tế và lượng giữ chỗ chưa thay đổi.</p>}
     </form>
   )
 }

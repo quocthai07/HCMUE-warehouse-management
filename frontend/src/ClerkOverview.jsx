@@ -12,7 +12,7 @@ const shortDate = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-d
 const two = number => String(number).padStart(2, '0')
 
 // Tổng quan của thủ kho theo frame "Thủ kho · 01 · Tổng quan": việc cần làm và cảnh báo tồn.
-export default function ClerkOverview({ navigate }) {
+export default function ClerkOverview({ navigate, revision }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [today] = useState(() => longDate.format(new Date()))
@@ -21,12 +21,12 @@ export default function ClerkOverview({ navigate }) {
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
     Promise.all([loadIssueRows(signal), listReceipts(signal), readInventory(signal)])
-      .then(([issues, receipts, items]) => { if (!controller.signal.aborted) setData({ issues, receipts, items }) })
+      .then(([issues, receipts, items]) => { if (!controller.signal.aborted) { setData({ issues, receipts, items }); setError(null) } })
       .catch(err => { if (!controller.signal.aborted) setError(err) })
     return () => controller.abort()
-  }, [])
+  }, [revision])
 
-  const waiting = (data?.issues ?? []).filter(row => !row.issue && row.request.status === 'APPROVED')
+  const waiting = (data?.issues ?? []).filter(row => !row.issue && row.request.issueId == null && row.request.status === 'APPROVED')
   const ready = (data?.issues ?? []).filter(row => row.issue?.status === 'READY')
   const pendingReceipts = (data?.receipts ?? []).filter(receipt => receipt.status === 'PENDING')
   const low = (data?.items ?? []).filter(item => item.isActive !== false && item.isLowStock)
@@ -38,6 +38,14 @@ export default function ClerkOverview({ navigate }) {
     ['Mặt hàng tồn thấp', low.length, 'Cần theo dõi', 'danger', () => navigate('inventory', 'low')],
   ]
   const tasks = [
+    ...(data?.issues ?? []).filter(row => row.issue?.status === 'NEEDS_INFO').map(({ request, issue }) => ({
+      code: issue.code, work: 'Bổ sung phiếu xuất', party: request.department, date: formatTime(request.neededOn),
+      badge: 'needs_info', status: 'Chờ bổ sung', action: 'Bổ sung', go: () => navigate('issues', String(issue.id)),
+    })),
+    ...(data?.receipts ?? []).filter(r => r.status === 'NEEDS_INFO').map(receipt => ({
+      code: receipt.code, work: 'Bổ sung phiếu nhập', party: receipt.supplierName, date: shortDate.format(new Date(receipt.createdAt)),
+      badge: 'needs_info', status: 'Chờ bổ sung', action: 'Bổ sung', go: () => navigate('receipts', String(receipt.id)),
+    })),
     ...waiting.map(({ request }) => ({ code: request.code, work: 'Lập phiếu xuất', party: request.department, date: formatTime(request.neededOn),
       badge: 'approved', status: 'Đã duyệt', action: 'Lập phiếu', go: () => navigate('issues', 'from-' + request.id) })),
     ...ready.map(({ request, issue }) => ({ code: issue.code, work: 'Bàn giao', party: request.department, date: formatTime(request.neededOn),

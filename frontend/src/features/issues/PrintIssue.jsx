@@ -1,10 +1,12 @@
+import { usePrintPreview } from '../../useActionFeedback.js'
 import { createPortal } from 'react-dom'
 import { formatTime, ISSUE_STATUS_LABELS } from './issueFormat.js'
 
 export default function PrintIssue({ issue, demo = false }) {
+  const printPreview = usePrintPreview()
   const completed = issue.status === 'COMPLETED'
   return <>
-    <button className="btn btn-secondary" type="button" onClick={() => window.print()}>In phiếu</button>
+    <button className="btn btn-secondary" type="button" onClick={printPreview}>In phiếu</button>
     {createPortal(<article className="print-issue">
       <header><b>KHO HÀNG QUÀ LƯU NIỆM HCMUE</b><span>Mẫu số BM03</span></header>
       <h1>PHIẾU XUẤT KHO VÀ BÀN GIAO</h1>

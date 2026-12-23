@@ -1,17 +1,10 @@
 import { listRequests } from '../requests/requestApi.js'
-import { getIssue } from './issueApi.js'
+import { listIssues } from './issueApi.js'
 
-// Không có API liệt kê BM03: dựng từ các BM02 đã duyệt/hoàn tất rồi đọc từng phiếu xuất của chúng.
-// issue = null: đề nghị chưa có phiếu xuất; issue.status = null: phiếu không đọc được.
+// Tổng quan thủ kho cần cả đề nghị chưa lập phiếu lẫn phiếu cần xử lý.
 export async function loadIssueRows(signal) {
-  const requests = await listRequests(signal)
-  const visible = requests.filter(request => request.status === 'APPROVED' || request.status === 'COMPLETED')
-  return Promise.all(visible.map(async request => {
-    if (request.issueId == null) return { request, issue: null }
-    try {
-      return { request, issue: await getIssue(request.issueId, signal) }
-    } catch {
-      return { request, issue: { status: null } }
-    }
-  }))
+  const [requests, issues] = await Promise.all([listRequests(signal), listIssues(signal)])
+  const byRequest = new Map(issues.map(issue => [issue.requestId, issue]))
+  return requests.filter(r => r.status === 'APPROVED' || r.status === 'COMPLETED')
+    .map(request => ({ request, issue: byRequest.get(request.id) ?? null }))
 }

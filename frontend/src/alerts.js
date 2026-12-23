@@ -10,7 +10,7 @@ export const DOCUMENTS = {
 export const documentCode = (type, id) => `${DOCUMENTS[type].prefix}-${String(id).padStart(4, '0')}`
 
 const EVENTS = {
-  CREATE: 'vừa được lập', APPROVE: 'đã được duyệt', REJECT: 'bị từ chối', REQUEST_INFO: 'cần bổ sung', RESUBMIT: 'đã được gửi lại', COMPLETE: 'đã hoàn tất',
+  RECONCILE: 'đã được đối soát', CREATE: 'vừa được lập', APPROVE: 'đã được duyệt', REJECT: 'bị từ chối', REQUEST_INFO: 'cần bổ sung', RESUBMIT: 'đã được gửi lại', COMPLETE: 'đã hoàn tất',
 }
 
 export async function listNotifications(signal) {
