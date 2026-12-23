@@ -1,9 +1,12 @@
 using System.Data;
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using WarehouseManagement.Common;
 using WarehouseManagement.Data;
 using WarehouseManagement.Modules.Inventory;
 using WarehouseManagement.Modules.StockIssues;
+
+[assembly: InternalsVisibleTo("WarehouseManagement.UnitTests")]
 
 namespace WarehouseManagement.Modules.StockRequests;
 
@@ -40,22 +43,11 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
         if (await db.FindCreatedAsync<StockRequest>("STOCK_REQUEST", actorId, body.ClientRequestId, fingerprint, ct) is { } createdId)
             return (await GetAsync(createdId, actorId, "REQUESTER", ct))!;
 
-        var department = body.Department?.Trim() ?? "";
-        var receiver = body.Receiver?.Trim() ?? "";
-        var purpose = body.Purpose?.Trim() ?? "";
-
-        if (department.Length is 0 or > 120)
-            throw BadRequest("Bộ phận không được trống và tối đa 120 ký tự.");
-        if (receiver.Length is 0 or > 120)
-            throw BadRequest("Người nhận không được trống và tối đa 120 ký tự.");
-        if (purpose.Length is 0 or > 250)
-            throw BadRequest("Mục đích không được trống và tối đa 250 ký tự.");
+        var (department, receiver, purpose) = ValidateHeader(body.Department, body.Receiver, body.Purpose);
 
         // RBTV4: dùng cùng một mốc UTC cho cả kiểm tra ngày cần (theo giờ VN) và CreatedAt.
         var createdAt = Now();
-        var todayVn = DateVietnam(createdAt);
-        if (body.NeededOn < todayVn)
-            throw BadRequest("Ngày cần không được nhỏ hơn ngày lập.");
+        ValidateNeededOn(body.NeededOn, createdAt);
 
         // RBTV3: có >= 1 dòng, SKU hợp lệ, không trùng lặp, số lượng > 0.
         var requestedLines = ValidateAndMapLines(body.Lines);
@@ -129,8 +121,7 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
             ?? throw NotFound("Không tìm thấy đề xuất.");
 
         // RBTV1: cấm tự duyệt phiếu mình lập.
-        if (request.CreatedById == actorId || request.RequesterId == actorId)
-            throw Forbidden("Không được tự duyệt phiếu mình lập.");
+        EnsureNotSelfReview(request, actorId, "Không được tự duyệt phiếu mình lập.");
         request.RequireVersion(ifMatch);
         if (request.Status != StockRequestStatus.Pending)
             throw Conflict(ErrorCodes.InvalidState, "Đề xuất không ở trạng thái chờ duyệt.");
@@ -155,9 +146,7 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
     public async Task<StockRequestDto> RejectAsync(long requestId, RejectStockRequestRequest body, string? ifMatch, long actorId, CancellationToken ct)
     {
         // RBTV4: lý do sau khi bỏ khoảng trắng không được trống.
-        var reason = body.Reason?.Trim();
-        if (string.IsNullOrEmpty(reason) || reason.Length > 250)
-            throw BadRequest("Lý do từ chối không được trống và tối đa 250 ký tự.");
+        var reason = ValidateRejectionReason(body.Reason);
 
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM stock_requests WHERE id = {requestId} FOR UPDATE", ct);
@@ -167,8 +156,7 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
             .FirstOrDefaultAsync(r => r.Id == requestId, ct)
             ?? throw NotFound("Không tìm thấy đề xuất.");
 
-        if (request.CreatedById == actorId || request.RequesterId == actorId)
-            throw Forbidden("Không được tự xử lý phiếu mình lập.");
+        EnsureNotSelfReview(request, actorId, "Không được tự xử lý phiếu mình lập.");
         request.RequireVersion(ifMatch);
         if (request.Status != StockRequestStatus.Pending)
             throw Conflict(ErrorCodes.InvalidState, "Đề xuất không ở trạng thái chờ duyệt.");
@@ -191,7 +179,45 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
             _ => query.Where(_ => false),
         };
 
-    static Dictionary<string, int> ValidateAndMapLines(List<CreateStockRequestLineDto?>? lines)
+    internal static (string Department, string Receiver, string Purpose) ValidateHeader(
+        string? rawDepartment, string? rawReceiver, string? rawPurpose)
+    {
+        var department = rawDepartment?.Trim() ?? "";
+        var receiver = rawReceiver?.Trim() ?? "";
+        var purpose = rawPurpose?.Trim() ?? "";
+
+        if (department.Length is 0 or > 120)
+            throw BadRequest("Bộ phận không được trống và tối đa 120 ký tự.");
+        if (receiver.Length is 0 or > 120)
+            throw BadRequest("Người nhận không được trống và tối đa 120 ký tự.");
+        if (purpose.Length is 0 or > 250)
+            throw BadRequest("Mục đích không được trống và tối đa 250 ký tự.");
+
+        return (department, receiver, purpose);
+    }
+
+    internal static void ValidateNeededOn(DateOnly neededOn, DateTimeOffset createdAtUtc)
+    {
+        var todayVn = DateVietnam(createdAtUtc);
+        if (neededOn < todayVn)
+            throw BadRequest("Ngày cần không được nhỏ hơn ngày lập.");
+    }
+
+    internal static string ValidateRejectionReason(string? rawReason)
+    {
+        var reason = rawReason?.Trim();
+        if (string.IsNullOrEmpty(reason) || reason.Length > 250)
+            throw BadRequest("Lý do từ chối không được trống và tối đa 250 ký tự.");
+        return reason;
+    }
+
+    internal static void EnsureNotSelfReview(StockRequest request, long actorId, string message)
+    {
+        if (request.CreatedById == actorId || request.RequesterId == actorId)
+            throw Forbidden(message);
+    }
+
+    internal static Dictionary<string, int> ValidateAndMapLines(List<CreateStockRequestLineDto?>? lines)
     {
         if (lines is null || lines.Count == 0)
             throw BadRequest("Đề xuất cần ít nhất một dòng hàng.");
@@ -257,7 +283,7 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
         }).ToList();
     }
 
-    static DateOnly DateVietnam(DateTimeOffset utc)
+    internal static DateOnly DateVietnam(DateTimeOffset utc)
     {
         var tz = TimeZoneInfo.TryFindSystemTimeZoneById("Asia/Ho_Chi_Minh", out var iana)
             ? iana
