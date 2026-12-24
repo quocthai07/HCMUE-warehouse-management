@@ -101,12 +101,14 @@ function Round({ doc, user, back, reload, message }) {
     }
   }
   const change = action => { setOp(action); if (!stale) setError(null) }
-  return <form className="document-page wh-page" onSubmit={submit}>
+  return <form className="document-page wh-page stocktake-page" onSubmit={submit}>
     <PageHeader title={'Kiểm kê ' + doc.code} note={'BM05 · Vòng ' + doc.roundNumber + ' · ' + labels[doc.status]}>
       <button type="button" className="btn btn-secondary" disabled={busy} onClick={back}>Quay lại</button>
       {editing && <button type="button" className="btn btn-secondary" onClick={save} disabled={busy}>Lưu nháp</button>}
       {!editing && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => reload()}>Làm mới</button>}
       <PrintStocktake doc={{ ...doc, lines, proposedAction: note }}/>
+      {!op && editing && !stale && <button type="submit" className="btn btn-primary" disabled={!ready}>
+        {diff ? 'Gửi đề nghị điều chỉnh' : 'Gửi kết quả kiểm kê'}</button>}
     </PageHeader>
     {message && <p className="notice warning" role="status">{message}</p>}
     <section className="panel"><div className="panel-heading"><Heading>Thông tin đợt kiểm kê</Heading><Status value={doc.status}>{labels[doc.status]}</Status></div>
@@ -150,8 +152,6 @@ function Round({ doc, user, back, reload, message }) {
     {error && <div className="error-banner" role="alert">{error.message}
       {error.items?.map(i => <div key={i.sku}>{i.sku} · {i.currentOnHand != null ? 'Tồn mới ' + i.currentOnHand : 'Giữ chỗ ' + i.reserved}</div>)}</div>}
     <div className="wh-buttons wh-end">
-      {!op && editing && !stale && <button type="submit" className="btn btn-primary" disabled={!ready}>
-        {diff ? 'Gửi đề nghị điều chỉnh' : 'Gửi kết quả kiểm kê'}</button>}
       {!op && mayRecount && <button className="btn btn-primary" type="button" onClick={() => change('recount')}>Đếm lại</button>}
       {!op && reviewing && ['info','reject','approve'].map(action =>
         <button key={action} className={'btn ' + (action === 'approve' ? 'btn-primary' : 'btn-secondary')} type="button"

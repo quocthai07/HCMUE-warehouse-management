@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ROLE_LABELS, SESSION_EXPIRED_EVENT, clearSession, currentUser, getToken, logout, readInventory } from './api.js'
+import { SESSION_EXPIRED_EVENT, clearSession, currentUser, getToken, logout, readInventory } from './api.js'
 import Icon from './Icon.jsx'
+import AccountIdentity from './AccountIdentity.jsx'
 import InventoryPage from './InventoryPage.jsx'
 import LoginPage from './LoginPage.jsx'
 import Modal from './Modal.jsx'
@@ -179,7 +180,6 @@ function Workspace({ user, onLogout, onPasswordChanged, welcome }) {
     await onLogout()
   }
 
-  const initials = user.username.replace(/^demo_/, '').slice(0, 2).toUpperCase()
   return (
     <div className="app-shell" onKeyDown={event => { if (event.key === 'Escape' && expanded) setExpanded(false) }}>
       <a className="skip-link" href="#main-content" onClick={event => {
@@ -190,9 +190,11 @@ function Workspace({ user, onLogout, onPasswordChanged, welcome }) {
       <div className="workspace" inert={expanded}>
         <header className="topbar">
           <button type="button" className="icon-button mobile-menu" aria-label="Mở điều hướng" aria-controls="workspace-navigation" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}><Icon name="menu" /></button>
-          <span className="location"><Icon name="campus" size={22} />Kho Trung tâm CS1</span>
+          <button type="button" className="location" aria-haspopup="dialog" onClick={() => setDialog('location')}>
+            <img src="/warehouse/material/campus.svg" alt="" />Kho Trung tâm CS1<img src="/warehouse/material/caret.svg" alt="" />
+          </button>
           <button className="global-search" aria-label="Tìm kiếm nhanh" onClick={() => setDialog('search')}>
-            <Icon name="search" size={19} /><span>Tìm kiếm nhanh...</span><kbd>Ctrl K</kbd>
+            <img alt="" src="/warehouse/material/search.svg" /><span>Tìm kiếm nhanh...</span><kbd>Ctrl K</kbd>
           </button>
           <NotificationBell user={user} onFeedChange={onFeedChange} open={dialog === 'alerts'} revision={feedback.revision}
             onOpen={() => setDialog('alerts')} onClose={() => setDialog('')}
@@ -201,10 +203,10 @@ function Workspace({ user, onLogout, onPasswordChanged, welcome }) {
               if (page === target) setDetailVersion(v => v + 1)
               navigate(target, mode)
             }} />
-          <div className="profile profile-static">
-            <span className="profile-avatar" aria-hidden="true">{initials}</span>
-            <span className="profile-info">{user.username}<small>{ROLE_LABELS[user.role]}</small></span>
-          </div>
+          <button type="button" className="profile" aria-label="Tài khoản của tôi" aria-haspopup="dialog" onClick={() => setDialog('account')}>
+            <AccountIdentity user={user} compact />
+            <img src="/warehouse/material/drop.svg" alt="" />
+          </button>
         </header>
         <ActionFeedbackContext.Provider value={notify}>
           <main key={detailVersion} id="main-content" className="workspace-content" tabIndex={-1}>
@@ -216,7 +218,7 @@ function Workspace({ user, onLogout, onPasswordChanged, welcome }) {
             {page === 'dashboard' ? (user.role === 'CLERK' ? <ClerkOverview revision={feedVersion} navigate={navigate} /> : user.role === 'MANAGER' ? <ManagerOverview revision={feedVersion} navigate={navigate} /> : <Overview revision={feedVersion} navigate={navigate} />)
               : user.role === 'MANAGER' && route.mode === 'new' && (page === 'receipts' || page === 'issues')
                 ? <PricedDocumentForm key={page} type={page.slice(0, -1)} user={user} onBack={() => navigate(page)} />
-              : page === 'catalog' || page === 'inventory' ? <InventoryPage key={page + (route.mode || '')} view={page} user={user} role={user.role} navigate={navigate}
+              : page === 'catalog' || page === 'inventory' ? <InventoryPage key={page === 'catalog' ? page : page + (route.mode || '')} mode={route.mode} view={page} user={user} role={user.role} navigate={navigate}
                 initialSearch={route.mode?.startsWith('sku-') ? route.mode.slice(4) : ''} lowOnly={route.mode === 'low'} />
               : page === 'requests' ? <ServerRequests role={user.role} username={user.username} mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('issues', String(issueId))} onCreateIssue={request => navigate('issues', 'from-' + request.id)} />
               : page === 'receipts' ? <ServerReceipts role={user.role} mode={route.mode} navigate={navigate} />
@@ -233,31 +235,52 @@ function Workspace({ user, onLogout, onPasswordChanged, welcome }) {
         </ActionFeedbackContext.Provider>
         {feedback.message && <ActionNotice key={feedback.id} message={feedback.message} />}
       </div>
+      {dialog === 'account' && <Modal title="Tài khoản của tôi" className="account-dialog" onClose={() => setDialog('')}>
+        <div className="account-details"><AccountIdentity user={user} /></div>
+        <div className="request-actions">
+          <button className="btn" onClick={() => navigate('password')}><Icon name="lock" size={18} />Đổi mật khẩu</button>
+          <button className="btn btn-secondary" disabled={signingOut} onClick={signOut}><Icon name="logout" size={18} />Đăng xuất</button>
+        </div>
+      </Modal>}
+      {dialog === 'location' && <Modal title="Kho Trung tâm CS1" className="account-dialog" onClose={() => setDialog('')}>
+        <p>Kho quà lưu niệm HCMUE</p>
+        <p className="muted">280 An Dương Vương, TP. Hồ Chí Minh</p>
+      </Modal>}
       {dialog === 'search' && <SearchLookup role={user.role} navigate={navigate} onClose={() => setDialog('')} />}
     </div>
   )
+}
+
+const navImages = {
+  dashboard: 'dashboard.png', catalog: 'grid.svg', inventory: 'inventory.svg', requests: 'request.svg',
+  receipts: 'receipt.svg', issues: 'issue.svg', stocktake: 'count.svg', password: 'lock.svg',
+}
+
+function navigationLinks(role) {
+  const links = Object.entries(pages).filter(([, item]) => item.roles.includes(role))
+  if (role === 'REQUESTER') links.splice(links.findIndex(([id]) => id === 'requests'), 1,
+    ['requests/new', { label: 'Lập đề nghị', icon: 'upload' }], ['requests', { ...pages.requests, label: 'Đề nghị của tôi' }])
+  if (role === 'MANAGER') links.sort(([a], [b]) => (MANAGER_ORDER.indexOf(a) + 1 || 99) - (MANAGER_ORDER.indexOf(b) + 1 || 99))
+  return links
 }
 
 function Sidebar({ role, current, expanded, onClose, onLogout, signingOut }) {
   useEffect(() => {
     if (expanded) document.querySelector('.brand .mobile-menu')?.focus()
   }, [expanded])
-  const links = Object.entries(pages).filter(([, item]) => item.roles.includes(role))
-  // Người yêu cầu có thêm lối tắt "Lập đề nghị" (#requests/new) và gọi danh sách là "Đề nghị của tôi".
-  if (role === 'REQUESTER') links.splice(links.findIndex(([id]) => id === 'requests'), 1,
-    ['requests/new', { label: 'Lập đề nghị', icon: 'upload' }], ['requests', { ...pages.requests, label: 'Đề nghị của tôi' }])
-  if (role === 'MANAGER') links.sort(([a], [b]) => (MANAGER_ORDER.indexOf(a) + 1 || 99) - (MANAGER_ORDER.indexOf(b) + 1 || 99))
+  const links = navigationLinks(role)
   const group = (title, items) => <div className="nav-group">
     <span className="nav-group-title">{title}</span>
     {items.map(([id, item]) => <a key={id} href={'#' + id} onClick={onClose} className={'nav-link' + (current === id ? ' nav-active' : '')} aria-current={current === id ? 'page' : undefined}>
-      <Icon name={item.icon} /><span>{item.label}</span>
+      {navImages[id] ? <span className="nav-image"><img alt="" src={'/warehouse/material/' + navImages[id]} /></span> : <Icon name={item.icon} />}
+      <span>{item.label}</span>
     </a>)}
   </div>
   return <>
     {expanded && <button className="menu-overlay" aria-label="Đóng điều hướng" onClick={onClose} />}
-    <aside id="workspace-navigation" className={'sidebar' + (expanded ? ' sidebar-open' : '')}>
+    <aside id="workspace-navigation" data-role={role} className={'sidebar' + (expanded ? ' sidebar-open' : '')}>
       <div className="brand">
-        <img alt="" width="43" height="43" src="/warehouse/logo.svg" />
+        <img alt="" width="43" height="43" src="/warehouse/material/logo.png" />
         <div>HCMUE<small>Kho quà lưu niệm</small></div>
         <button className="icon-button mobile-menu" aria-label="Đóng menu" onClick={onClose}><Icon name="close" /></button>
       </div>
@@ -268,7 +291,7 @@ function Sidebar({ role, current, expanded, onClose, onLogout, signingOut }) {
       <div className="campus" />
       <div className="sidebar-foot">
         <button type="button" className="nav-link" onClick={onLogout} disabled={signingOut}>
-          <Icon name="logout" />{signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
+          <span className="nav-image"><img alt="" src="/warehouse/material/signout.svg" /></span>{signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
         </button>
       </div>
     </aside>
@@ -322,17 +345,21 @@ function SearchLookup({ role, navigate, onClose }) {
     rows = [...requests, ...issues, ...receipts, ...counts, ...items].filter(row => (row.code + ' ' + row.title + ' ' + row.note).toLowerCase().includes(text))
   }
 
-  return <Modal title="Tìm kiếm nhanh" onClose={onClose}>
+  const shortcuts = navigationLinks(role).filter(([, item]) => item.label.toLowerCase().includes(search.trim().toLowerCase()))
+  return <Modal title="Tìm kiếm nhanh" className="search-dialog" onClose={onClose}>
     <label className="field"><span className="sr-only">Từ khóa</span>
-      <input type="search" placeholder={staff ? 'Tìm theo SKU, đề nghị, phiếu nhập hoặc phiếu xuất' : 'Tìm theo mã SKU, mã DX hoặc mục đích'} value={search} onChange={event => setSearch(event.target.value)} />
+      <input type="search" placeholder="Tìm chức năng, chứng từ, SKU…" value={search} onChange={event => setSearch(event.target.value)} />
     </label>
     {error && <p className="error-banner" role="alert">{error}</p>}
     <div className="lookup-results">
+      {shortcuts.map(([id, item]) => <button key={id} type="button" onClick={() => navigate(id)}>
+        <Icon name={item.icon} /><span>{item.label}</span><Icon name="chevron" size={16} />
+      </button>)}
       {!data && !error && <p className="empty-state">Đang tải…</p>}
       {rows.map(row => <button key={row.key} type="button" onClick={row.go}>
         <Icon name={row.icon} /><span>{row.title}<small>{row.code} · {row.note}</small></span><Icon name="chevron" size={16} />
       </button>)}
-      {data && !rows.length && <p className="empty-state">Không có kết quả phù hợp.</p>}
+      {data && !shortcuts.length && !rows.length && <p className="empty-state">Không có kết quả phù hợp.</p>}
     </div>
   </Modal>
 }

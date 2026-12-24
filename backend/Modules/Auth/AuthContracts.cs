@@ -4,9 +4,9 @@ public record LoginRequest(string? Username, string? Password);
 
 public record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
 
-public record AuthUser(long Id, string Username, string Role)
+public record AuthUser(long Id, string Username, string Role, string FullName)
 {
-    public static AuthUser From(User user) => new(user.Id, user.Username, user.GetRole().ToString());
+    public static AuthUser From(User user) => new(user.Id, user.Username, user.GetRole().ToString(), user.FullName);
 }
 
 public record LoginResponse(string AccessToken, string TokenType, int ExpiresIn, AuthUser User);

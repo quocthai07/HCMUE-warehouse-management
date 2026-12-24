@@ -100,7 +100,7 @@ function isAccount(user) {
   return user != null && user.id != null && typeof user.username === 'string' && Object.hasOwn(ROLE_LABELS, user.role)
 }
 
-/** Đăng nhập và lưu token cho thẻ hiện tại. Trả về { id, username, role }. */
+/** Đăng nhập và lưu token cho thẻ hiện tại. Trả về { id, username, role, fullName }. */
 export async function login(username, password) {
   const data = await request('/auth/login', {
     method: 'POST',

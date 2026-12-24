@@ -64,7 +64,7 @@ public sealed class TokenService(JwtOptions jwt)
             var account = await db.Set<User>().AsNoTracking()
                 .Where(u => u.Id == id && u.IsActive && u.AuthVersion == version)
                 .Select(u => new AuthUser(u.Id, u.Username, u is WarehouseManager ? "MANAGER" :
-                    u is WarehouseClerk ? "CLERK" : "REQUESTER"))
+                    u is WarehouseClerk ? "CLERK" : "REQUESTER", u.FullName))
                 .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
             if (account is not null && principal.FindFirstValue("role") == account.Role)
             {
