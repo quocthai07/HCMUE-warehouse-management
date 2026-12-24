@@ -29,6 +29,7 @@ export default function PrintIssue({ issue, demo = false }) {
         <h2>Xác nhận bàn giao</h2>
         <p>Tình trạng hàng khi giao · {issue.conditionNote || '...............................................................'}</p>
         <p>Thời điểm hàng rời kho · {issue.leftAt ? formatTime(issue.leftAt) : '....... giờ ....... phút, ngày ....... / ....... / ..............'}</p>
+        <p>Người giao · {issue.handedOverById ? '#' + issue.handedOverById : '....................'} · {issue.signedReceipt ? 'Đã ký nhận' : 'Chưa ký nhận'}</p>
         <p>Ghi chú · {issue.notes || '.....................................................................................................'}</p>
         <footer>
           <div><b>Thủ kho / Người giao</b><br/><i>(Ký, ghi rõ họ tên)</i></div>

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyAction, createInitialState, reportRows } from '../src/warehouse.js'
 import { createIssue, approveIssue, completeIssue, getIssue } from '../src/features/issues/issueApi.js'
-import { documentId, lineErrors, issueRole, toVietnamIso, initialDeparture } from '../src/features/issues/issueFormat.js'
+import { documentId, initialDeparture, lineErrors, issueRole, leftAtIso, toVietnamIso } from '../src/features/issues/issueFormat.js'
 
 const create = {
   kind: 'createDocument',
@@ -54,6 +54,31 @@ test('Duyệt chưa trừ tồn, bàn giao đủ có ký nhận trừ tồn mộ
   }
 })
 
+test('Giờ rời kho mặc định giữ đúng thời điểm mở phiếu, kể cả khi đổi ngày ở Việt Nam', () => {
+  const now = new Date('2026-12-22T17:00:42.567Z')
+  const departure = initialDeparture(now)
+  assert.equal(departure.input, '2026-12-23T00:00:42')
+  assert.equal(departure.iso, now.toISOString())
+})
+
+test('Khi nhập giây, chỉ bù phần nhỏ hơn một giây của mốc duyệt', () => {
+  const approvedAt = '2026-12-22T17:00:30.123456Z'
+  assert.equal(leftAtIso('2026-12-23T00:00:30', approvedAt), approvedAt)
+  const subMillisecond = '2026-12-22T17:00:30.000456Z'
+  assert.equal(leftAtIso('2026-12-23T00:00:30', subMillisecond), subMillisecond)
+  assert.equal(leftAtIso('2026-12-23T00:00:31', approvedAt), '2026-12-23T00:00:31+07:00')
+  assert.equal(leftAtIso('2026-12-23T00:00:29', approvedAt), '2026-12-23T00:00:29+07:00')
+  assert.equal(leftAtIso('2026-12-22T23:59:59', approvedAt), '2026-12-22T23:59:59+07:00')
+})
+
+test('Rời kho cùng phút với lúc duyệt không bị tính là sớm hơn', () => {
+  const approvedAt = '2026-12-22T17:00:30.123456Z' // 00:00:30 ngày 23 giờ Việt Nam
+  assert.equal(leftAtIso('2026-12-23T00:00', approvedAt), approvedAt)
+  assert.equal(leftAtIso('2026-12-23T00:01', approvedAt), '2026-12-23T00:01:00+07:00')
+  assert.equal(leftAtIso('2026-12-22T23:59', approvedAt), '2026-12-22T23:59:00+07:00', 'sớm thật thì để máy chủ báo lỗi')
+  assert.equal(leftAtIso('2026-12-23T00:00', undefined), '2026-12-23T00:00:00+07:00')
+})
+
 test('Chuẩn hóa mã long, vai trò và giờ Việt Nam', () => {
   assert.equal(documentId('px-0007', 'PX'), '7')
   assert.equal(documentId('9223372036854775807', 'DX'), '9223372036854775807')
@@ -75,7 +100,7 @@ test('Bốn API gửi đúng đường dẫn, Bearer và JSON, giữ chi tiết 
   })
   const calls = []
   const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
-    calls.push([url, options.method ?? 'GET', options.body ? JSON.parse(options.body) : null])
+    calls.push([url, options.method ?? 'GET', options.body ? JSON.parse(options.body) : null, options.headers['If-Match']])
     assert.equal(options.headers.Authorization, 'Bearer test-token')
     return Response.json({ id: 4, code: 'PX-0004', status: 'PENDING', lines: [] })
   })
@@ -83,26 +108,18 @@ test('Bốn API gửi đúng đường dẫn, Bearer và JSON, giữ chi tiết 
   const completed = { deliveredInFull: true, signedReceipt: true, conditionNote: 'Tốt', leftAt: '2026-12-14T12:30:00+07:00', notes: null, lines: [{ sku: 'LY', issuedQuantity: 5 }] }
   await createIssue('DX-0003', prepared)
   await getIssue('PX-0004')
-  await approveIssue(4)
-  await completeIssue(4, completed)
+  await approveIssue(4, 1)
+  await completeIssue(4, completed, 2)
   assert.deepEqual(calls, [
-    ['/api/requests/3/issues', 'POST', prepared],
-    ['/api/issues/4', 'GET', null],
-    ['/api/issues/4/approve', 'POST', null],
-    ['/api/issues/4/complete', 'POST', completed],
+    ['/api/requests/3/issues', 'POST', prepared, undefined],
+    ['/api/issues/4', 'GET', null, undefined],
+    ['/api/issues/4/approve', 'POST', null, '"1"'],
+    ['/api/issues/4/complete', 'POST', completed, '"2"'],
   ])
   fetch.mock.mockImplementation(async () => Response.json({
     title: 'Thiếu hàng', code: 'INSUFFICIENT_STOCK', items: [{ sku: 'LY', requested: 5, available: 2 }],
   }, { status: 409 }))
-  await assert.rejects(approveIssue(4), err => err.status === 409 && err.code === 'INSUFFICIENT_STOCK' && lineErrors(err).LY === 'Cần 5, còn 2')
+  await assert.rejects(approveIssue(4, 1), err => err.status === 409 && err.code === 'INSUFFICIENT_STOCK' && lineErrors(err).LY === 'Cần 5, còn 2')
   fetch.mock.mockImplementation(async () => new Response('<html></html>'))
   await assert.rejects(getIssue(4), /định dạng/)
-})
-
-test('Giờ rời kho mặc định giữ thời điểm chính xác khi vừa duyệt xuất', () => {
-  const now = new Date('2026-12-18T04:15:42.567Z')
-  const departure = initialDeparture(now)
-  assert.equal(departure.input, '2026-12-18T11:15:42')
-  assert.equal(Date.parse(departure.iso), now.getTime())
-  assert.equal(toVietnamIso('2026-12-18T11:16:05'), '2026-12-18T11:16:05+07:00')
 })

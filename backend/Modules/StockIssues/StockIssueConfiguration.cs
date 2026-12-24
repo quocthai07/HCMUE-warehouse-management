@@ -10,7 +10,9 @@ public class StockIssueConfiguration : IEntityTypeConfiguration<StockIssue>
     {
         builder.ToTable("stock_issues", t =>
         {
-            t.HasCheckConstraint("ck_stock_issues_status", "status IN ('PENDING', 'READY', 'COMPLETED')");
+            t.HasCheckConstraint("ck_stock_issues_status", "status IN ('PENDING', 'NEEDS_INFO', 'REJECTED', 'READY', 'COMPLETED')");
+            t.HasCheckConstraint("ck_stock_issues_rejection_reason",
+                "status NOT IN ('REJECTED', 'NEEDS_INFO') OR coalesce(rejection_reason, '') ~ '[^[:space:]]'");
             t.HasCheckConstraint("ck_stock_issues_approver", "approved_by_id <> created_by_id");
             t.HasCheckConstraint("ck_stock_issues_handover", """
                 status <> 'COMPLETED' OR (signed_receipt AND coalesce(condition_note, '') ~ '[^[:space:]]'
@@ -34,9 +36,13 @@ public class StockIssueConfiguration : IEntityTypeConfiguration<StockIssue>
         builder.Property(x => x.LeftAt).HasColumnName("left_at");
         builder.Property(x => x.HandedOverById).HasColumnName("handed_over_by_id");
         builder.Property(x => x.CompletedAt).HasColumnName("completed_at");
+        builder.Property(x => x.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(250);
+        builder.Property(x => x.Version).HasColumnName("version").HasDefaultValue(1L);
+        builder.Property(x => x.ClientRequestId).HasColumnName("client_request_id");
 
-        // RBTV5: BM02 có tối đa một BM03.
         builder.HasIndex(x => x.RequestId).IsUnique();
+        builder.HasIndex(x => new { x.CreatedById, x.ClientRequestId }).IsUnique();
+        builder.HasIndex(x => new { x.Status, x.CreatedAt });
         builder.HasOne(x => x.Request).WithOne()
             .HasForeignKey<StockIssue>(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
 

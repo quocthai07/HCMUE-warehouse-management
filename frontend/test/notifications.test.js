@@ -217,40 +217,33 @@ test('2.4: cảnh báo tồn thấp theo đợt (5 -> 4 -> 12 -> 5) không spam 
   assert.equal(step4.episodesBySku['LY-SU'], 2)
 })
 
-test('2.2 & 2.7: REQUESTER chỉ gọi /api/requests; STAFF không gọi N+1 /api/issues và giữ cache khi 1 nguồn lỗi', async t => {
+test('Chuông đọc thông báo theo quyền, giữ dữ liệu khi một nguồn lỗi và không gọi riêng từng phiếu', async t => {
   fakeBrowser(t)
   const urls = []
+  const event = { id: 5, entityType: 'STOCK_RECEIPT', action: 'REQUEST_INFO', entityId: 31, reason: 'Thiếu số hóa đơn', occurredAt: '2026-12-18T03:20:00Z' }
   t.mock.method(globalThis, 'fetch', async url => {
     urls.push(url)
-    if (url === '/api/requests') {
-      return Response.json(sampleRequests.map(r => ({ ...r, lines: [] })))
-    }
-    if (url === '/api/inventory') {
-      return Response.json(sampleItems)
-    }
-    if (url === '/api/receipts') {
-      return new Response(JSON.stringify({ title: 'Lỗi tạm thời' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
-    }
-    throw new Error('Unexpected URL: ' + url)
+    if (url === '/api/requests') return Response.json(sampleRequests.map(r => ({ ...r, lines: [] })))
+    if (url === '/api/inventory') return Response.json(sampleItems)
+    if (url.startsWith('/api/notifications')) return Response.json({ items: [event] })
+    throw new Error('URL lạ ' + url)
   })
-
-  // REQUESTER chỉ gọi 1 API duy nhất: /api/requests
-  const reqRes = await fetchNotifications({ role: 'REQUESTER', userId: 10 })
-  assert.deepEqual(urls, ['/api/requests'])
-  assert.equal(reqRes.warning, '')
-
-  // STAFF gọi đúng 3 API (/inventory, /requests, /receipts), không gọi /api/issues/{id},
-  // và giữ lại phiếu nhập từ cache cũ khi /api/receipts lỗi 500.
+  const requester = await fetchNotifications({ role: 'REQUESTER', userId: 10 })
+  assert.deepEqual(urls, ['/api/notifications?page=1&pageSize=50', '/api/requests'])
+  assert.ok(requester.alerts.every(a => a.page === 'requests'))
   urls.length = 0
-  const staffRes = await fetchNotifications({
-    role: 'MANAGER',
-    userId: 3,
-    cache: { receipts: sampleReceipts },
-  })
-  assert.deepEqual(urls.sort(), ['/api/inventory', '/api/receipts', '/api/requests'])
-  assert.ok(staffRes.alerts.some(a => a.key.startsWith('receipt-31-PENDING-')))
-  assert.ok(staffRes.alerts.some(a => a.key.startsWith('issue-21-PENDING-')))
-  assert.match(staffRes.warning, /Phiếu nhập kho/)
+  const clerk = await fetchNotifications({ role: 'CLERK', userId: 3 })
+  assert.deepEqual(urls, ['/api/notifications?page=1&pageSize=50', '/api/inventory'])
+  assert.equal(clerk.alerts[0].note, event.reason)
+  assert.equal(clerk.alerts[0].page, 'receipts')
+  assert.equal(clerk.alerts[0].mode, '31')
+  assert.ok(filterVisibleAlerts(clerk.nextCache, { role: 'CLERK', id: 3 })(clerk.alerts[0]))
+  globalThis.fetch.mock.mockImplementation(async url => url.includes('inventory')
+    ? Response.json([], { status: 500 }) : Response.json({ items: [event] }))
+  const partial = await fetchNotifications({ role: 'CLERK', userId: 3, cache: clerk.nextCache })
+  assert.equal(partial.inventoryLoaded, false)
+  assert.match(partial.warning, /tồn kho/)
+  assert.ok(partial.alerts.some(a => a.code === 'GIFT-01'))
 })
 
 test('2.8: saveSeenKeys và lịch sử đọc hợp nhất dữ liệu mới nhất trong localStorage giữa 2 tab', t => {

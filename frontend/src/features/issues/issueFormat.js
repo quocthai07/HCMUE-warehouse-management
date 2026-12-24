@@ -2,9 +2,12 @@ const TIME_ZONE = 'Asia/Ho_Chi_Minh'
 
 export const ISSUE_STATUS_LABELS = {
   PENDING: 'Chờ duyệt',
+  NEEDS_INFO: 'Chờ bổ sung',
   READY: 'Đã duyệt',
   COMPLETED: 'Hoàn tất',
+  REJECTED: 'Bị từ chối',
 }
+export const ISSUE_BADGES = { PENDING: 'pending', NEEDS_INFO: 'needs_info', READY: 'approved', COMPLETED: 'completed', REJECTED: 'rejected' }
 
 export function formatTime(iso) {
   if (!iso) return '—'
@@ -12,12 +15,23 @@ export function formatTime(iso) {
   return iso.length === 10 ? date.toLocaleDateString('vi-VN', { timeZone: TIME_ZONE })
     : date.toLocaleString('vi-VN', { timeZone: TIME_ZONE })
 }
-export const vietnamNowInput = (now = new Date()) => now.toLocaleString('sv-SE', { timeZone: TIME_ZONE }).replace(' ', 'T')
+
+// Giữ đúng thời điểm mở biểu mẫu, kể cả phần mili giây sau khi duyệt BM03.
+export function initialDeparture(now = new Date()) {
+  const input = now.toLocaleString('sv-SE', { timeZone: TIME_ZONE }).replace(' ', 'T')
+  return { input, iso: now.toISOString() }
+}
+
 export const toVietnamIso = value => (value.length === 16 ? value + ':00' : value) + '+07:00'
 
-// Giữ cả mili giây cho giá trị mặc định nếu mở form ngay trong giây vừa duyệt.
-export function initialDeparture(now = new Date()) {
-  return { input: vietnamNowInput(now), iso: now.toISOString() }
+// datetime-local có thể lược bỏ giây bằng 00. Chỉ bù phần thời gian ô nhập không biểu diễn.
+export function leftAtIso(value, approvedAt) {
+  const iso = toVietnamIso(value)
+  const precision = value.length === 16 ? 60000 : 1000
+  const approved = Date.parse(approvedAt)
+  const entered = Date.parse(iso)
+  return Math.floor(entered / precision) === Math.floor(approved / precision)
+    ? approvedAt : iso
 }
 
 export function documentId(value, prefix) {

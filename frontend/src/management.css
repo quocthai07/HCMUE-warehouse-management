@@ -15,6 +15,10 @@
 .mg-section-heading > .btn { flex-shrink: 0; }
 .mg-actions { display: flex; gap: 10px; flex-shrink: 0; flex-wrap: wrap; }
 .item-form .form-grid { margin: 16px 0; }
+.item-form h3 { margin: 24px 0 0; }
+.item-form > .notice { margin-top: 12px; }
+.item-form > .error-banner { margin-bottom: 16px; }
+.app-dialog > .notice { margin: 0 0 16px; }
 .mg-filters { display: grid; grid-template-columns: minmax(220px, 1.65fr) minmax(150px, 1fr) minmax(160px, 1fr); gap: 16px; align-items: start; margin-bottom: 20px; }
 .mg-search { min-width: 0; }
 .management-page .field input, .management-page .field select { min-width: 0; width: 100%; }

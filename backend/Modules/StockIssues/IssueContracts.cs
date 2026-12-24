@@ -1,11 +1,14 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using WarehouseManagement.Common;
 
 namespace WarehouseManagement.Modules.StockIssues;
 
 public record PreparedLineDto(string Sku, int PreparedQuantity);
 
-public record CreateStockIssueRequest(bool PreparedInFull, List<PreparedLineDto>? Lines);
+public record CreateStockIssueRequest(bool PreparedInFull, List<PreparedLineDto>? Lines, Guid? ClientRequestId);
+
+public record ReviewStockIssueRequest(string? Reason);
 
 public record IssuedLineDto(string Sku, int IssuedQuantity);
 
@@ -14,7 +17,7 @@ public record CompleteStockIssueRequest(
     bool SignedReceipt,
     string? ConditionNote,
     string? Notes,
-    [property: JsonConverter(typeof(DepartureTimeConverter))] DateTimeOffset? LeftAt,
+    [property: JsonConverter(typeof(OffsetTimeConverter))] DateTimeOffset? LeftAt,
     List<IssuedLineDto>? Lines);
 
 public record StockIssueLineDto(string Sku, string Name, string Unit, int ApprovedQuantity, int IssuedQuantity);
@@ -31,6 +34,7 @@ public record StockIssueDto(
     DateTimeOffset CreatedAt,
     long CreatedById,
     string Status,
+    long Version,
     long? ApprovedById,
     DateTimeOffset? ApprovedAt,
     List<StockIssueLineDto> Lines,
@@ -39,10 +43,10 @@ public record StockIssueDto(
     string? Notes,
     DateTimeOffset? LeftAt,
     long? HandedOverById,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    string? RejectionReason) : IVersioned;
 
-// A timezone-free input would otherwise take the server's local offset.
-public sealed class DepartureTimeConverter : JsonConverter<DateTimeOffset>
+public sealed class OffsetTimeConverter : JsonConverter<DateTimeOffset>
 {
     public override DateTimeOffset Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
     {
@@ -52,7 +56,7 @@ public sealed class DepartureTimeConverter : JsonConverter<DateTimeOffset>
             if (value.EndsWith('Z') || (value.Length >= 6 && value[^6] is '+' or '-' && value[^3] == ':'))
                 return time;
         }
-        throw new JsonException("Giờ rời kho phải có múi giờ ISO 8601.");
+        throw new JsonException("Thời điểm phải có múi giờ ISO 8601, ví dụ 2030-06-15T09:30:00+07:00.");
     }
 
     public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>

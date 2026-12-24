@@ -1,6 +1,7 @@
-import { usePrintPreview } from '../../useActionFeedback.js'
 import { useEffect, useState } from 'react'
 import { readInventory } from '../../api.js'
+import { usePrintPreview } from '../../useActionFeedback.js'
+import { listSuppliers } from '../receipts/receiptApi.js'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import './admin.css'
@@ -10,31 +11,36 @@ const todayText = () => new Date().toLocaleDateString('vi-VN', { day: '2-digit',
 const blankLine = () => ({ sku: '', quantity: 1, price: 0 })
 const COPY = {
   receipt: {
-    page: 'Nhập hàng', title: 'Lập phiếu nhập kho', info: 'Thông tin phiếu nhập', code: 'Mã phiếu nhập', date: 'Ngày nhập',
-    party: 'Nhà cung cấp', note: 'Diễn giải', lines: 'Chi tiết hàng nhập', save: 'Lưu phiếu nhập', total: 'Tổng giá trị phiếu nhập',
+    page: 'Nhập hàng', title: 'Dự tính giá trị nhập kho', info: 'Thông tin phiếu nhập', code: 'Mã phiếu nhập', date: 'Ngày nhập',
+    party: 'Nhà cung cấp', note: 'Diễn giải', lines: 'Chi tiết hàng nhập', total: 'Tổng giá trị phiếu nhập',
   },
   issue: {
-    page: 'Xuất hàng', title: 'Lập phiếu xuất kho', info: 'Thông tin phiếu xuất', code: 'Mã phiếu xuất', date: 'Ngày xuất',
-    party: 'Khách hàng / Đơn vị nhận', note: 'Người nhận / Diễn giải', lines: 'Chi tiết hàng xuất', save: 'Lưu phiếu xuất', total: 'Tổng giá trị phiếu xuất',
+    page: 'Xuất hàng', title: 'Dự tính giá trị xuất kho', info: 'Thông tin phiếu xuất', code: 'Mã phiếu xuất', date: 'Ngày xuất',
+    party: 'Khách hàng / Đơn vị nhận', note: 'Người nhận / Diễn giải', lines: 'Chi tiết hàng xuất', total: 'Tổng giá trị phiếu xuất',
   },
 }
 
 // Quản lý kho · 03 Nhập hàng / 04 Xuất hàng: phiếu có đơn giá theo bản thiết kế.
-// shortcut: máy chủ chỉ cho thủ kho lập phiếu (BM03/BM04) và chưa có trường đơn giá nên nút Lưu bị khóa; mở khi có API.
 export default function PricedDocumentForm({ type, user, onBack }) {
-  const printPreview = usePrintPreview()
   const copy = COPY[type]
+  const print = usePrintPreview()
+  const [suppliers, setSuppliers] = useState([])
   const [items, setItems] = useState([])
   const [error, setError] = useState('')
   const [draft, setDraft] = useState(() => ({ party: '', note: '', lines: [blankLine()] }))
 
   useEffect(() => {
     const controller = new AbortController()
-    readInventory(AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]))
-      .then(data => { if (!controller.signal.aborted) setItems(data.filter(item => item.isActive !== false)) })
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
+    Promise.all([readInventory(signal), type === 'receipt' ? listSuppliers(signal) : []])
+      .then(([data, partners]) => {
+        if (controller.signal.aborted) return
+        setItems(data.filter(item => item.isActive !== false))
+        setSuppliers(partners.filter(row => row.isActive))
+      })
       .catch(err => { if (!controller.signal.aborted) setError(err.message) })
     return () => controller.abort()
-  }, [])
+  }, [type])
 
   const reset = () => setDraft({ party: '', note: '', lines: [blankLine()] })
   const setLine = (index, patch) => setDraft(current => ({ ...current, lines: current.lines.map((line, i) => i === index ? { ...line, ...patch } : line) }))
@@ -43,22 +49,28 @@ export default function PricedDocumentForm({ type, user, onBack }) {
 
   return <form className="document-page priced-form" onSubmit={event => event.preventDefault()}>
     <PageHeader title={copy.page} note={copy.title}>
-      {onBack && <button type="button" className="btn btn-secondary" onClick={onBack}><Icon name="back" size={18} />Danh sách</button>}
       <button type="button" className="btn btn-secondary" onClick={reset}><Icon name="plus" size={18} />Phiếu mới</button>
-      <button type="button" className="btn btn-secondary" onClick={printPreview}><Icon name="report" size={18} />In phiếu</button>
-      <button className="btn btn-primary" disabled aria-describedby="priced-unsupported"><Icon name="save" size={18} />{copy.save}</button>
+      <button type="button" className="btn btn-secondary" onClick={print}><Icon name="report" size={18} />In bản dự tính</button>
+      <button type="button" className="btn btn-primary" onClick={onBack}><Icon name="approve" size={18} />Xét duyệt phiếu</button>
     </PageHeader>
 
-    <p className="notice warning" id="priced-unsupported">Máy chủ chưa hỗ trợ quản lý kho lập phiếu có đơn giá. Thủ kho lập phiếu, quản lý duyệt tại danh sách {copy.page.toLowerCase()}.</p>
+    <p className="notice warning" id="priced-unsupported">Bản dự tính chỉ dùng để tính giá và in. Thủ kho lập chứng từ chính thức để quản lý xét duyệt.</p>
     {error && <p className="error-banner" role="alert">{error}</p>}
 
     <section className="panel">
       <h2>{copy.info}</h2>
       <div className="form-grid">
-        <label className="field">{copy.code}<input readOnly value="Tự cấp khi lưu" /></label>
+        <label className="field">{copy.code}<input readOnly value="Bản dự tính" /></label>
         <label className="field">{copy.date}<input readOnly value={todayText()} /></label>
         <label className="field">Nhân viên lập<input readOnly value={user.username} /></label>
-        <label className="field">{copy.party}<input value={draft.party} onChange={e => setDraft({ ...draft, party: e.target.value })} /></label>
+        <label className="field">{copy.party}
+          {type === 'receipt'
+            ? <select value={draft.party} onChange={e => setDraft({ ...draft, party: e.target.value })}>
+              <option value="">Chọn nhà cung cấp</option>
+              {suppliers.map(row => <option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}
+            </select>
+            : <input value={draft.party} onChange={e => setDraft({ ...draft, party: e.target.value })} />}
+        </label>
         <label className="field span-2">{copy.note}<input value={draft.note} onChange={e => setDraft({ ...draft, note: e.target.value })} /></label>
       </div>
     </section>

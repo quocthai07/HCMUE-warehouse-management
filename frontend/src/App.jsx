@@ -11,9 +11,19 @@ import ClerkOverview from './ClerkOverview.jsx'
 import ServerIssues from './features/issues/ServerIssues.jsx'
 import ServerReceipts from './features/receipts/ServerReceipts.jsx'
 import ServerRequests from './features/requests/ServerRequests.jsx'
+import NextApproval from './features/approvals/NextApproval.jsx'
+import Approvals from './features/approvals/Approvals.jsx'
+import StockReport from './features/reports/StockReport.jsx'
+import { listStocktakes, STOCKTAKE_STATUS_LABELS } from './features/stocktake/stocktakeApi.js'
+import './workflows.css'
 import Stocktake from './features/stocktake/Stocktake.jsx'
 import ChangePassword from './ChangePassword.jsx'
-import { Permissions, Users } from './features/admin/AdminPages.jsx'
+import Users from './features/admin/Users.jsx'
+import AuditLog from './features/admin/AuditLog.jsx'
+import { listIssues } from './features/issues/issueApi.js'
+import { ISSUE_STATUS_LABELS } from './features/issues/issueFormat.js'
+import { listReceipts, RECEIPT_STATUS_LABELS } from './features/receipts/receiptApi.js'
+import { Permissions } from './features/admin/AdminPages.jsx'
 import ManagerOverview from './features/admin/ManagerOverview.jsx'
 import PricedDocumentForm from './features/admin/PricedDocumentForm.jsx'
 import Suppliers from './features/admin/Suppliers.jsx'
@@ -33,19 +43,25 @@ const pages = {
   requests: { label: 'Đề nghị cấp quà', icon: 'request', roles: ALL },
   receipts: { label: 'Nhập hàng', icon: 'download', roles: STAFF },
   issues: { label: 'Xuất hàng', icon: 'upload', roles: STAFF },
-  stocktake: { label: 'Kiểm kê', icon: 'shield', roles: ['CLERK'] },
-  suppliers: { label: 'Nhà cung cấp', icon: 'warehouse', roles: ['MANAGER'] },
+  stocktake: { label: 'Kiểm kê', icon: 'shield', roles: STAFF },
+  approvals: { label: 'Hàng chờ xét duyệt', icon: 'approve', roles: ['MANAGER'] },
+  reports: { label: 'Báo cáo tồn kho', icon: 'report', roles: ['MANAGER'] },
+  suppliers: { label: 'Nhà cung cấp', icon: 'warehouse', roles: STAFF },
   users: { label: 'Người dùng', icon: 'users', roles: ['MANAGER'], account: true },
   permissions: { label: 'Cấp quyền', icon: 'shield', roles: ['MANAGER'], account: true },
+  audit: { label: 'Nhật ký', icon: 'history', roles: ['MANAGER'], account: true },
   password: { label: 'Đổi mật khẩu', icon: 'lock', roles: ALL, account: true },
 }
 
 // Thứ tự menu của quản lý theo bản thiết kế; các trang duyệt đề nghị và danh mục giữ lại phía sau.
-const MANAGER_ORDER = ['dashboard', 'receipts', 'issues', 'suppliers', 'requests', 'catalog', 'inventory']
+const MANAGER_ORDER = ['dashboard', 'approvals', 'receipts', 'issues', 'stocktake', 'reports', 'suppliers', 'requests', 'catalog', 'inventory']
 
 function readRoute() {
-  const [page, mode] = window.location.hash.slice(1).split('/')
-  return { page: Object.hasOwn(pages, page) ? page : 'dashboard', mode }
+  const [path, query = ''] = window.location.hash.slice(1).split('?')
+  const [page, mode] = path.split('/')
+  const back = new URLSearchParams(query).get('back')
+  return { page: Object.hasOwn(pages, page) ? page : 'dashboard', mode, query,
+    back: /^(approvals|reports)(\?|$)/.test(back || '') ? back : null }
 }
 
 export default function App() {
@@ -84,11 +100,16 @@ export default function App() {
     setSession({ status: 'anonymous', user: null, notice, signedOut })
   }
 
+  function passwordChanged() {
+    window.location.hash = ''
+    setSession({ status: 'anonymous', user: null, notice: 'Đã đổi mật khẩu. Vui lòng đăng nhập lại bằng mật khẩu mới.', signedOut: true })
+  }
+
   if (session.status === 'checking') return <main className="empty-state">Đang kiểm tra phiên đăng nhập…</main>
   if (session.status === 'anonymous') {
     return <LoginPage notice={session.notice} signedOut={session.signedOut} onLogin={user => setSession({ status: 'ready', user, notice: 'Đăng nhập thành công' })} />
   }
-  return <Workspace key={session.user.id} user={session.user} welcome={session.notice} onLogout={signOut} />
+  return <Workspace key={session.user.id} user={session.user} onPasswordChanged={passwordChanged} welcome={session.notice} onLogout={signOut} />
 }
 
 function ActionNotice({ message }) {
@@ -109,7 +130,7 @@ function ActionNotice({ message }) {
   </div>
 }
 
-function Workspace({ user, onLogout, welcome }) {
+function Workspace({ user, onLogout, onPasswordChanged, welcome }) {
   const [route, setRoute] = useState(readRoute)
   const [dialog, setDialog] = useState('')
   const [expanded, setExpanded] = useState(false)
@@ -118,9 +139,12 @@ function Workspace({ user, onLogout, welcome }) {
   const notify = useCallback((message, { refresh = true } = {}) => {
     setFeedback(prev => ({ message, id: prev.id + 1, revision: refresh ? prev.revision + 1 : prev.revision }))
   }, [])
+  const [feedVersion, setFeedVersion] = useState(0)
+  const onFeedChange = useCallback(() => setFeedVersion(value => value + 1), [])
   const [detailVersion, setDetailVersion] = useState(0)
   const page = pages[route.page].roles.includes(user.role) ? route.page : 'dashboard'
   const info = pages[page]
+  const origin = user.role === 'MANAGER' && route.mode && route.back
 
   useEffect(() => {
     const updateRoute = () => { setRoute(readRoute()); setExpanded(false); setDialog('') }
@@ -170,7 +194,7 @@ function Workspace({ user, onLogout, welcome }) {
           <button className="global-search" aria-label="Tìm kiếm nhanh" onClick={() => setDialog('search')}>
             <Icon name="search" size={19} /><span>Tìm kiếm nhanh...</span><kbd>Ctrl K</kbd>
           </button>
-          <NotificationBell user={user} open={dialog === 'alerts'} revision={feedback.revision}
+          <NotificationBell user={user} onFeedChange={onFeedChange} open={dialog === 'alerts'} revision={feedback.revision}
             onOpen={() => setDialog('alerts')} onClose={() => setDialog('')}
             navigate={(target, mode) => {
               // Tải lại danh sách và chi tiết nếu thông báo thuộc trang đang mở.
@@ -184,24 +208,32 @@ function Workspace({ user, onLogout, welcome }) {
         </header>
         <ActionFeedbackContext.Provider value={notify}>
           <main key={detailVersion} id="main-content" className="workspace-content" tabIndex={-1}>
-            {page === 'dashboard' ? (user.role === 'CLERK' ? <ClerkOverview navigate={navigate} /> : user.role === 'MANAGER' ? <ManagerOverview navigate={navigate} /> : <Overview navigate={navigate} />)
+            {origin && <div className="wh-buttons wh-return"><button className="table-link" onClick={() => navigate(origin)}>
+              <Icon name="back" size={17}/> {origin.startsWith('reports') ? 'Trở về báo cáo' : 'Trở về hàng chờ'}
+            </button>
+              {origin.startsWith('approvals') && <NextApproval key={route.page + route.mode} page={page} mode={route.mode} origin={origin} navigate={navigate}/>}
+            </div>}
+            {page === 'dashboard' ? (user.role === 'CLERK' ? <ClerkOverview revision={feedVersion} navigate={navigate} /> : user.role === 'MANAGER' ? <ManagerOverview revision={feedVersion} navigate={navigate} /> : <Overview revision={feedVersion} navigate={navigate} />)
               : user.role === 'MANAGER' && route.mode === 'new' && (page === 'receipts' || page === 'issues')
                 ? <PricedDocumentForm key={page} type={page.slice(0, -1)} user={user} onBack={() => navigate(page)} />
-              : page === 'catalog' || page === 'inventory' ? <InventoryPage key={page + (route.mode || '')} view={page} role={user.role} navigate={navigate}
+              : page === 'catalog' || page === 'inventory' ? <InventoryPage key={page + (route.mode || '')} view={page} user={user} role={user.role} navigate={navigate}
                 initialSearch={route.mode?.startsWith('sku-') ? route.mode.slice(4) : ''} lowOnly={route.mode === 'low'} />
               : page === 'requests' ? <ServerRequests role={user.role} username={user.username} mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('issues', String(issueId))} onCreateIssue={request => navigate('issues', 'from-' + request.id)} />
               : page === 'receipts' ? <ServerReceipts role={user.role} mode={route.mode} navigate={navigate} />
-              : page === 'stocktake' ? <Stocktake mode={route.mode} navigate={navigate} />
-              : page === 'password' ? <ChangePassword user={user} />
-              : page === 'suppliers' ? <Suppliers />
-              : page === 'users' ? <Users user={user} navigate={navigate} />
-              : page === 'permissions' ? <Permissions />
+              : page === 'approvals' ? <Approvals query={route.query} navigate={navigate} revision={feedVersion}/>
+              : page === 'reports' ? <StockReport user={user} query={route.query} navigate={navigate}/>
+              : page === 'stocktake' ? <Stocktake key={route.mode} user={user} mode={route.mode} query={origin ? '' : route.query} revision={feedVersion} navigate={navigate} />
+              : page === 'password' ? <ChangePassword user={user} onChanged={onPasswordChanged} />
+              : page === 'suppliers' ? <Suppliers navigate={navigate}/>
+              : page === 'users' ? <Users key={route.mode} initialId={route.mode} user={user} navigate={navigate} />
+              : page === 'audit' ? <AuditLog key={route.mode} navigate={navigate} sku={route.mode?.startsWith('sku-') ? route.mode.slice(4) : ''}/>
+              : page === 'permissions' ? <Permissions initialRole={route.mode} navigate={navigate} />
               : <ServerIssues role={user.role} mode={route.mode} navigate={navigate} />}
           </main>
         </ActionFeedbackContext.Provider>
         {feedback.message && <ActionNotice key={feedback.id} message={feedback.message} />}
       </div>
-      {dialog === 'search' && <SearchLookup navigate={navigate} onClose={() => setDialog('')} />}
+      {dialog === 'search' && <SearchLookup role={user.role} navigate={navigate} onClose={() => setDialog('')} />}
     </div>
   )
 }
@@ -243,8 +275,9 @@ function Sidebar({ role, current, expanded, onClose, onLogout, signingOut }) {
   </>
 }
 
-// Tìm nhanh (Ctrl K) dùng dữ liệu tồn kho và BM02 trong phạm vi vai trò.
-function SearchLookup({ navigate, onClose }) {
+// Tìm nhanh (Ctrl K) chỉ tải thêm phiếu nhập và xuất cho thủ kho, quản lý.
+function SearchLookup({ role, navigate, onClose }) {
+  const staff = STAFF.includes(role)
   const [search, setSearch] = useState('')
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -252,11 +285,12 @@ function SearchLookup({ navigate, onClose }) {
   useEffect(() => {
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
-    Promise.all([readInventory(signal), listRequests(signal)])
-      .then(([items, requests]) => { if (!controller.signal.aborted) setData({ items, requests }) })
+    Promise.all([readInventory(signal), listRequests(signal),
+      staff ? listIssues(signal) : [], staff ? listReceipts(signal) : [], staff ? listStocktakes('', signal) : []])
+      .then(([items, requests, issues, receipts, counts]) => { if (!controller.signal.aborted) setData({ items, requests, issues, receipts, counts }) })
       .catch(err => { if (!controller.signal.aborted) setError(err.message) })
     return () => controller.abort()
-  }, [])
+  }, [staff])
 
   let rows = []
   if (data) {
@@ -270,13 +304,27 @@ function SearchLookup({ navigate, onClose }) {
       note: `${REQUEST_STATUS_LABELS[request.status] ?? request.status} · ${request.receiver}`,
       go: () => navigate('requests', String(request.id)),
     }))
+    const issues = data.issues.map(issue => ({
+      key: issue.code, icon: 'upload', title: issue.purpose, code: issue.code,
+      note: [ISSUE_STATUS_LABELS[issue.status], issue.requestCode, issue.receiver].join(' · '),
+      go: () => navigate('issues', String(issue.id)),
+    }))
+    const receipts = data.receipts.map(receipt => ({
+      key: receipt.code, icon: 'download', title: receipt.supplierName, code: receipt.code,
+      note: [RECEIPT_STATUS_LABELS[receipt.status], receipt.deliveryNote].filter(Boolean).join(' · '),
+      go: () => navigate('receipts', String(receipt.id)),
+    }))
     const text = search.trim().toLowerCase()
-    rows = [...requests, ...items].filter(row => (row.code + ' ' + row.title + ' ' + row.note).toLowerCase().includes(text))
+    const counts = data.counts.map(count => ({
+      key: count.code, icon: 'shield', title: count.area, code: count.code,
+      note: STOCKTAKE_STATUS_LABELS[count.status], go: () => navigate('stocktake', String(count.id)),
+    }))
+    rows = [...requests, ...issues, ...receipts, ...counts, ...items].filter(row => (row.code + ' ' + row.title + ' ' + row.note).toLowerCase().includes(text))
   }
 
   return <Modal title="Tìm kiếm nhanh" onClose={onClose}>
     <label className="field"><span className="sr-only">Từ khóa</span>
-      <input type="search" placeholder="Tìm theo mã SKU, mã DX hoặc mục đích" value={search} onChange={event => setSearch(event.target.value)} />
+      <input type="search" placeholder={staff ? 'Tìm theo SKU, đề nghị, phiếu nhập hoặc phiếu xuất' : 'Tìm theo mã SKU, mã DX hoặc mục đích'} value={search} onChange={event => setSearch(event.target.value)} />
     </label>
     {error && <p className="error-banner" role="alert">{error}</p>}
     <div className="lookup-results">

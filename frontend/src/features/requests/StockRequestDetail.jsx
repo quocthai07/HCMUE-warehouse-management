@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { PrintRequest } from '../print/Forms.jsx'
 import { useActionFeedback } from '../../useActionFeedback.js'
-import { approveRequest, getRequest, rejectRequest } from './requestApi.js'
+import { useEffect, useState } from 'react'
+import { isStale } from '../../api.js'
+import { approveRequest, getRequest, rejectRequest, requestRequestInfo } from './requestApi.js'
 import {
   REQUEST_STATUS_LABELS,
   formatIssueCode,
@@ -17,6 +19,7 @@ export default function StockRequestDetail({
   loadRequest = getRequest,
   onApprove = approveRequest,
   onReject = rejectRequest,
+  onRequestInfo = requestRequestInfo,
   onUpdated,
   onBack,
   onOpenIssue,
@@ -28,7 +31,7 @@ export default function StockRequestDetail({
   const notify = useActionFeedback()
   const [busy, setBusy] = useState(true)
   const [reload, setReload] = useState(0)
-  const [rejecting, setRejecting] = useState(false)
+  const [reviewMode, setReviewMode] = useState('')
   const [reason, setReason] = useState('')
 
   useEffect(() => {
@@ -42,7 +45,10 @@ export default function StockRequestDetail({
         }
       })
       .catch(err => {
-        if (!controller.signal.aborted) setError(err)
+        if (!controller.signal.aborted) {
+          setRequest(null)
+          setError(err)
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setBusy(false)
@@ -53,12 +59,12 @@ export default function StockRequestDetail({
   function refresh() {
     setBusy(true)
     setError(null)
-    setRejecting(false)
+    setReviewMode('')
     setReload(value => value + 1)
   }
 
   async function handleInvalidState(err) {
-    setRejecting(false)
+    setReviewMode('')
     try {
       const latest = await loadRequest(requestId)
       setRequest(latest)
@@ -86,13 +92,13 @@ export default function StockRequestDetail({
     setBusy(true)
     setError(null)
     try {
-      const updated = await onApprove(requestId)
+      const updated = await onApprove(requestId, request.version)
       setRequest(updated)
-      setRejecting(false)
+      setReviewMode('')
       notify(`Đã phê duyệt đề xuất ${updated.code} và giữ chỗ toàn phiếu.`)
       onUpdated?.(updated)
     } catch (err) {
-      if (err?.code === 'INVALID_STATE') {
+      if (isStale(err)) {
         await handleInvalidState(err)
       } else {
         // Giữ nguyên giao diện và hiển thị chi tiết SKU khi thiếu tồn (INSUFFICIENT_STOCK).
@@ -103,25 +109,29 @@ export default function StockRequestDetail({
     }
   }
 
-  async function handleRejectSubmit(event) {
+  async function handleReasonSubmit(event) {
     event.preventDefault()
     if (busy) return
+    const askingInfo = reviewMode === 'request-info'
     const trimmed = reason.trim()
     if (!trimmed) {
-      setError(new Error('Vui lòng nhập lý do từ chối đề xuất.'))
+      setError(new Error(askingInfo ? 'Vui lòng nhập nội dung cần bổ sung.' : 'Vui lòng nhập lý do từ chối đề xuất.'))
       return
     }
     setBusy(true)
     setError(null)
     try {
-      const updated = await onReject(requestId, trimmed)
+      const action = askingInfo ? onRequestInfo : onReject
+      const updated = await action(requestId, trimmed, request.version)
       setRequest(updated)
-      setRejecting(false)
+      setReviewMode('')
       setReason('')
-      notify(`Đã từ chối đề xuất ${updated.code}. Tồn kho được giữ nguyên.`)
+      notify(askingInfo
+        ? `Đã trả đề xuất ${updated.code} để yêu cầu bổ sung.`
+        : `Đã từ chối đề xuất ${updated.code}. Tồn kho được giữ nguyên.`)
       onUpdated?.(updated)
     } catch (err) {
-      if (err?.code === 'INVALID_STATE') {
+      if (isStale(err)) {
         await handleInvalidState(err)
       } else {
         setError(err)
@@ -155,7 +165,21 @@ export default function StockRequestDetail({
     )
   }
 
-  if (role === 'REQUESTER') return <RequesterDetail request={request} onBack={onBack} onCreate={onCreate} />
+  if (role === 'REQUESTER') {
+    return (
+      <RequesterDetail
+        request={request}
+        onBack={onBack}
+        onCreate={onCreate}
+        onReloadRequest={refresh}
+        onResubmitted={updated => {
+          setRequest(updated)
+          notify(`Đã cập nhật và gửi lại đề nghị ${updated.code}.`)
+          onUpdated?.(updated)
+        }}
+      />
+    )
+  }
 
   const problems = lineProblems(error)
   const hasShortages = Object.keys(problems).length > 0
@@ -194,6 +218,7 @@ export default function StockRequestDetail({
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={refresh}>
             Làm mới
           </button>
+          <PrintRequest doc={request}/>
           {canOpenIssue && (
             onOpenIssue ? (
               <button
@@ -228,9 +253,9 @@ export default function StockRequestDetail({
       </header>
 
 
-      {request.status === 'REJECTED' && request.rejectionReason && (
+      {(request.status === 'REJECTED' || request.status === 'NEEDS_INFO') && request.rejectionReason && (
         <div className="request-rejection-note">
-          <b>Lý do từ chối:</b> {request.rejectionReason}
+          <b>{request.status === 'NEEDS_INFO' ? 'Yêu cầu bổ sung:' : 'Lý do từ chối:'}</b> {request.rejectionReason}
         </div>
       )}
 
@@ -297,15 +322,17 @@ export default function StockRequestDetail({
             mặt hàng nào, đề xuất giữ nguyên trạng thái chờ duyệt và không giữ hàng một phần.
           </p>
 
-          {rejecting ? (
-            <form className="request-reject-box" onSubmit={handleRejectSubmit}>
+          {reviewMode ? (
+            <form className="request-reject-box" onSubmit={handleReasonSubmit}>
               <label className="field">
-                Lý do từ chối
+                {reviewMode === 'request-info' ? 'Nội dung yêu cầu bổ sung' : 'Lý do từ chối'}
                 <textarea
                   required
                   maxLength={250}
                   disabled={busy}
-                  placeholder="Nhập lý do từ chối đề xuất…"
+                  placeholder={reviewMode === 'request-info'
+                    ? 'Nhập thông tin cần người lập bổ sung hoặc điều chỉnh…'
+                    : 'Nhập lý do từ chối đề xuất…'}
                   value={reason}
                   onChange={e => {
                     setReason(e.target.value)
@@ -319,15 +346,23 @@ export default function StockRequestDetail({
                   className="btn btn-secondary"
                   disabled={busy}
                   onClick={() => {
-                    setRejecting(false)
+                    setReviewMode('')
                     setReason('')
                     setError(null)
                   }}
                 >
                   Hủy
                 </button>
-                <button type="submit" className="btn btn-danger" disabled={busy}>
-                  {busy ? 'Đang từ chối…' : 'Xác nhận từ chối'}
+                <button
+                  type="submit"
+                  className={reviewMode === 'request-info' ? 'btn btn-primary' : 'btn btn-danger'}
+                  disabled={busy}
+                >
+                  {busy
+                    ? 'Đang xử lý…'
+                    : reviewMode === 'request-info'
+                      ? 'Xác nhận trả bổ sung'
+                      : 'Xác nhận từ chối'}
                 </button>
               </div>
             </form>
@@ -338,11 +373,22 @@ export default function StockRequestDetail({
                 className="btn btn-danger"
                 disabled={busy}
                 onClick={() => {
-                  setRejecting(true)
+                  setReviewMode('reject')
                   setError(null)
                 }}
               >
                 Từ chối
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() => {
+                  setReviewMode('request-info')
+                  setError(null)
+                }}
+              >
+                Trả bổ sung
               </button>
               <button
                 type="button"

@@ -108,3 +108,21 @@
   .doc-detail-heading .btn { flex: auto; }
   .doc-detail .doc-edit-table td:first-child { grid-column: 1/-1; }
 }
+
+.badge.needs_info { background: #fff3d9; color: #984d00; }
+.count-sheet .table-footnote { margin-top: 12px; }
+.count-sheet [aria-invalid="true"] { border-color: #bd314a; }
+@media print {
+  .app-shell:has(.count-sheet, .proxy-request) { display: block; }
+  .count-sheet .table-scroll { overflow: visible; }
+  .count-sheet .data-table { min-width: 0; font-size: 10pt; }
+  .count-sheet .data-table :is(th,td) { padding: 6px; }
+  .count-sheet .data-table .qty-input { width: 4.5em; }
+}
+
+.count-sheet .doc-edit-table td:first-child { min-width: 0; }
+@media (max-width: 620px) {
+  .count-sheet .doc-edit-table tbody td { height: auto; overflow-wrap: anywhere; }
+  .count-sheet .doc-edit-table tbody td:last-child { justify-items: start; }
+  .count-sheet .doc-edit-table .qty-input { width: 100%; }
+}

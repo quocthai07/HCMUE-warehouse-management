@@ -1,0 +1,67 @@
+.wh-page .page-header { margin-bottom: 4px; }
+.wh-page .panel { box-shadow: 0 4px 12px #163f6410; }
+.wh-page .wh-title::before { display: none; }
+.wh-title svg { color: var(--primary); }
+.wh-buttons, .wh-filters, .wh-return { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.wh-end { justify-content: flex-end; }
+.wh-end:empty { display: none; }
+.panel .wh-end { margin-top: 16px; }
+.wh-return { margin-bottom: 14px; }
+.wh-filters { align-items: end; gap: 16px; }
+.wh-filters .field { flex: 1 1 156px; min-width: 0; }
+.wh-filters .field:first-child { flex-grow: 1.4; }
+.wh-filters .wh-buttons { min-height: 46px; }
+.wh-page :is(input,select,textarea) { max-width: 100%; }
+.wh-page textarea, .wh-count input:not([type="checkbox"]) {
+  border: 1px solid #c6d6ea; border-radius: 10px; padding: 9px 12px;
+  font: inherit; background: white; color: var(--text);
+}
+.wh-page textarea { width: 100%; resize: vertical; }
+.wh-page .wh-table { min-width: 740px; font-variant-numeric: tabular-nums; }
+.wh-table small { display: block; margin-top: 3px; color: var(--muted); font-size: .8125rem; }
+.wh-table :is(th,td) { padding: 14px; overflow-wrap: anywhere; }
+.wh-table th { white-space: nowrap; }
+.wh-table b { color: var(--text); }
+.wh-table .wh-selected { background: var(--primary-soft); }
+.wh-table .wh-diff { background: #fffaee; }
+.wh-table .wh-diff td:first-child { box-shadow: inset 3px 0 #e1a032; }
+.wh-history { border-top: 1px solid var(--border); padding: 14px 0; overflow-wrap: anywhere; }
+.wh-history summary, .wh-page summary { cursor: pointer; color: var(--primary); font-weight: 600; }
+.wh-history p { margin: 8px 0 4px 18px; }
+.wh-pick { margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(340px,100%),1fr)); gap: 10px; max-height: 45vh; overflow: auto; }
+.wh-pick label { padding: 12px; cursor: pointer; border: 1px solid var(--border); border-radius: 12px; overflow-wrap: anywhere; font-size: .9rem; }
+.wh-pick input { margin-right: 10px; accent-color: var(--primary); }
+.wh-pick b { margin-right: 8px; }
+.wh-list { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit,minmax(min(230px,100%),1fr)); margin: 0; overflow-wrap: anywhere; }
+.wh-list dt { font-size: .8125rem; color: var(--muted); }
+.wh-list dd { margin: 5px 0 0; font-weight: 500; }
+.wh-count input:not([type="checkbox"]) { width: 78px; padding: 7px; }
+.wh-scope { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: .875rem; cursor: pointer; }
+.wh-scope input[type="checkbox"] { width: 17px; height: 17px; min-height: 0; padding: 0; margin: 0; flex: none; accent-color: var(--primary); }
+.wh-count input.wh-reason { width: 176px; }
+.wh-metrics { display: grid; grid-template-columns: repeat(5,1fr); gap: 12px; }
+.wh-metrics div { border-right: 1px solid var(--border); padding: 6px 14px; font-size: .85rem; color: var(--muted); }
+.wh-metrics div:last-child { background: var(--primary-soft); border: 0; border-radius: 12px; color: var(--primary); }
+.wh-metrics strong { display: block; font-size: clamp(1.25rem,2vw,1.75rem); color: var(--primary); margin-top: 4px; overflow-wrap: anywhere; }
+.wh-numbers :is(td,th):nth-child(n+3):nth-child(-n+7) { text-align: right; }
+.wh-numbers td:nth-child(7) { color: var(--primary); font-weight: 700; }
+@media (max-width: 1150px) {
+  .wh-page .wh-count, .wh-count :is(tbody,tr) { display: block; min-width: 0; width: 100%; }
+  .wh-count thead { display: none; }
+  .wh-count tr { padding: 10px; }
+  .wh-count tr + tr { border-top: 1px solid var(--border); }
+  .wh-count tr td { display: flex; height: auto; min-height: 48px; align-items: center; justify-content: space-between; gap: 6px; padding: 6px; border: 0; white-space: normal; flex-wrap: wrap; }
+  .wh-count td::before { content: attr(data-label); font-weight: 500; color: var(--muted); }
+  .wh-count td small { margin-left: auto; }
+  .wh-count .wh-count-reason { flex: 1 1 175px; max-width: 350px; }
+  .wh-count input.wh-reason { width: 100%; }
+}
+@media (max-width: 760px) {
+  .wh-metrics { grid-template-columns: repeat(2,1fr); }
+  .wh-metrics div { border: none; }
+  .wh-metrics div:last-child { grid-column: 1/-1; }
+  .wh-filters .field { flex-basis: 100%; }
+  .wh-buttons .btn { flex: 1; }
+  .wh-filters .wh-buttons { width: 100%; }
+  .wh-page .page-actions { flex-wrap: wrap; }
+}

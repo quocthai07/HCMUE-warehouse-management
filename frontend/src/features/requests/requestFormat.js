@@ -2,6 +2,7 @@ const TIME_ZONE = 'Asia/Ho_Chi_Minh'
 
 export const REQUEST_STATUS_LABELS = {
   PENDING: 'Chờ duyệt',
+  NEEDS_INFO: 'Chờ bổ sung',
   APPROVED: 'Đã duyệt',
   REJECTED: 'Từ chối',
   COMPLETED: 'Hoàn tất',
@@ -94,11 +95,21 @@ export function requestProgress(request) {
   const steps = [{ tone: 'ok', label: 'Đã gửi', text: `${formatDate(request.createdAt)} · Đề nghị được gửi` }]
   if (request.status === 'PENDING') steps.push({ tone: 'pending', label: 'Chờ duyệt', text: 'Đang chờ Quản lý kho xét duyệt' })
   if (approved) steps.push({ tone: 'approved', label: 'Đã duyệt', text: `${formatDate(request.reviewedAt)} · Quản lý kho phê duyệt; ${units} sản phẩm đã giữ chỗ` })
-  if (request.status === 'APPROVED') steps.push({ tone: 'pending', label: 'Chờ bàn giao', text: 'Chưa hoàn tất xuất kho' })
+  if (request.status === 'NEEDS_INFO') steps.push({ tone: 'needs_info', label: 'Chờ bổ sung', text: request.rejectionReason || 'Cần bổ sung thông tin đề nghị' })
+  if (request.status === 'APPROVED') {
+    const detail = {
+      PENDING: ['pending', 'Chờ duyệt xuất', 'Thủ kho đã lập phiếu xuất'],
+      NEEDS_INFO: ['needs_info', 'Chờ bổ sung', 'Thủ kho cần bổ sung phiếu xuất'],
+      READY: ['approved', 'Sẵn sàng bàn giao', 'Phiếu xuất đã được duyệt'],
+      REJECTED: ['rejected', 'Phiếu xuất bị từ chối', 'Đề nghị vẫn giữ chỗ, chờ quản lý xử lý'],
+    }[request.issueStatus]
+    const [tone, label, text] = detail ?? ['pending', 'Chờ bàn giao', 'Chưa hoàn tất xuất kho']
+    steps.push({ tone, label, text: detail && request.issueId ? formatIssueCode(request.issueId) + ' · ' + text : text })
+  }
   if (request.status === 'COMPLETED') steps.push({ tone: 'completed', label: 'Hoàn tất', text: 'Thủ kho đã bàn giao đủ hàng' })
   const lines = request.lines.map(line => ({
     ...line,
-    approvedQuantity: approved ? line.quantity : request.status === 'PENDING' ? null : 0,
+    approvedQuantity: approved ? line.quantity : request.status === 'REJECTED' ? 0 : null,
     reserved: request.status === 'APPROVED' ? line.quantity : 0,
   }))
   return { approved, units, steps, lines }

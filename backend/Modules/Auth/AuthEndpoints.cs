@@ -10,9 +10,14 @@ public static class AuthEndpoints
     public static void MapAuthEndpoints(this RouteGroupBuilder api)
     {
         var auth = api.MapGroup("/auth");
-        auth.MapPost("/login", LoginAsync).AllowAnonymous();
+        auth.MapPost("/login", LoginAsync).AllowAnonymous().RequireRateLimiting(LoginLimit.Policy);
         auth.MapGet("/me", (HttpContext http) => Results.Ok(http.Features.Get<AuthUser>()!));
         auth.MapPost("/logout", LogoutAsync);
+        auth.MapPost("/change-password", async (ChangePasswordRequest body, HttpContext http, UserService users, CancellationToken ct) =>
+        {
+            await users.ChangePasswordAsync(http.Features.Get<AuthUser>()!.Id, body, ct);
+            return Results.NoContent();
+        }).RequireRateLimiting(LoginLimit.Policy);
     }
 
     static async Task<IResult> LoginAsync(LoginRequest body, WarehouseDbContext db,

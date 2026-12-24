@@ -89,3 +89,10 @@
 .request-sent { display: grid; gap: 12px; justify-items: start; }
 .request-sent-code { font-size: 1.75rem; letter-spacing: .02em; color: var(--primary); }
 .request-sent p { margin: 0; }
+
+@media print {
+  .proxy-request button, .proxy-request table :is(th, td):last-child { display: none; }
+  .proxy-request .table-scroll { overflow: visible; }
+  .proxy-request .data-table { min-width: 0; }
+  .proxy-request select { appearance: none; background: white; }
+}

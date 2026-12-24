@@ -1,10 +1,12 @@
+import { useRead } from '../shared/useRead.js'
+import { listApprovals } from '../reports/reportApi.js'
 import { useEffect, useState } from 'react'
 import { readInventory } from '../../api.js'
 import Icon from '../../Icon.jsx'
 import Modal from '../../Modal.jsx'
-import { loadIssueRows } from '../issues/issueRows.js'
+import { listIssues } from '../issues/issueApi.js'
 import { ISSUE_STATUS_LABELS } from '../issues/issueFormat.js'
-import { RECEIPT_STATUS_LABELS, listReceipts } from '../receipts/receiptApi.js'
+import { RECEIPT_STATUS_LABELS, listReceipts, listSuppliers } from '../receipts/receiptApi.js'
 import { documentId } from '../requests/requestFormat.js'
 import { dailyMoves, monthChange, vietnamDate } from './managerStats.js'
 import '../../dashboard.css'
@@ -15,7 +17,7 @@ const monthTitle = new Intl.DateTimeFormat('vi-VN', { month: 'long', year: 'nume
 const shortDate = value => value.split('-').reverse().join('/')
 const fmt = number => Number(number || 0).toLocaleString('vi-VN')
 const total = (lines, key) => lines.reduce((sum, line) => sum + (line[key] ?? 0), 0)
-const badge = { PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected', READY: 'approved', COMPLETED: 'completed' }
+const badge = { NEEDS_INFO: 'needs_info', PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected', READY: 'approved', COMPLETED: 'completed' }
 
 function art(name) {
   const text = name.toLowerCase()
@@ -27,37 +29,38 @@ function art(name) {
 }
 
 // Quản lý kho · 02 · Tổng quan: số liệu, biểu đồ nhập xuất và chứng từ gần đây lấy từ phiếu thật.
-export default function ManagerOverview({ navigate }) {
+export default function ManagerOverview({ navigate, revision }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
+  const pending = useRead(revision, signal => listApprovals({ page: 1, pageSize: 1 }, signal))
   const [now] = useState(() => new Date())
 
   useEffect(() => {
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
-    Promise.all([readInventory(signal), listReceipts(signal), loadIssueRows(signal)])
-      .then(([items, receipts, rows]) => {
+    Promise.all([readInventory(signal), listReceipts(signal), listIssues(signal), listSuppliers(signal)])
+      .then(([items, receipts, issues, suppliers]) => {
         if (controller.signal.aborted) return
-        setData({ items, receipts, issues: rows.map(row => row.issue).filter(issue => issue?.status) })
+        setData({ items, receipts, issues, suppliers })
+        setError(null)
       })
       .catch(err => { if (!controller.signal.aborted) setError(err) })
     return () => controller.abort()
-  }, [])
+  }, [revision])
 
   const today = vietnamDate(now)
   const items = data?.items ?? []
   const receipts = data?.receipts ?? []
   const issues = data?.issues ?? []
-  const suppliers = new Set(receipts.map(receipt => receipt.supplierName.trim().toLowerCase()))
   const change = dates => {
     const { percent, month } = monthChange(dates, today)
     return percent == null ? null : { percent, month }
   }
   const metrics = [
-    ['Tổng mặt hàng', items.length, null, `${items.filter(item => item.isLowStock).length} mặt hàng tồn thấp`, 'catalog'],
+    ['Tổng mặt hàng', items.length, null, `${items.filter(item => item.isActive && item.isLowStock).length} mặt hàng tồn thấp`, 'catalog'],
     ['Phiếu nhập', receipts.length, change(receipts.map(receipt => receipt.createdAt)), 'Chưa có phiếu tháng trước', 'receipts'],
     ['Phiếu xuất', issues.length, change(issues.map(issue => issue.createdAt)), 'Chưa có phiếu tháng trước', 'issues'],
-    ['Nhà cung cấp', suppliers.size, null, 'Theo phiếu nhập', 'suppliers'],
+    ['Nhà cung cấp', data?.suppliers.length ?? 0, null, 'Trong danh mục', 'suppliers'],
   ]
   const recent = [
     ...receipts.map(receipt => ({
@@ -76,8 +79,9 @@ export default function ManagerOverview({ navigate }) {
     <header className="page-header">
       <div><h1>Tổng quan</h1><p><Icon name="calendar" size={17} /><span>{longDate.format(now)}</span></p></div>
       <div className="page-actions">
-        <button className="btn btn-secondary" onClick={() => navigate('issues', 'new')}><Icon name="outbound" size={19} />Tạo phiếu xuất</button>
-        <button className="btn btn-primary" onClick={() => navigate('receipts', 'new')}><Icon name="plus" size={19} />Tạo phiếu nhập</button>
+        <button className="btn btn-secondary" onClick={() => navigate('approvals')}><Icon name="approve" size={19}/>Hàng chờ xét duyệt{pending.data && ' (' + pending.data.total + ')'}</button>
+        <button className="btn btn-secondary" onClick={() => navigate('issues', 'new')}><Icon name="outbound" size={19} />Dự tính xuất</button>
+        <button className="btn btn-primary" onClick={() => navigate('receipts', 'new')}><Icon name="plus" size={19} />Dự tính nhập</button>
       </div>
     </header>
 

@@ -12,8 +12,10 @@ public class Item
     public int Reserved { get; set; }
     public int Damaged { get; set; }
     public int MinimumStock { get; set; }
-    // Ngưng áp dụng: không lập phiếu mới, giữ nguyên lịch sử.
     public bool IsActive { get; set; } = true;
+
+    /// <summary>Tăng mỗi lần đổi tồn hoặc giữ, để kiểm kê biết số sổ đã cũ.</summary>
+    public long StockVersion { get; set; }
 
     public int Available() => OnHand - Reserved;
 

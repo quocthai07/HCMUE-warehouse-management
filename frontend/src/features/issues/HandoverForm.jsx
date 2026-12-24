@@ -1,7 +1,8 @@
+import PrintIssue from './PrintIssue.jsx'
 import { useState } from 'react'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
-import { ISSUE_STATUS_LABELS, toVietnamIso, initialDeparture } from './issueFormat.js'
+import { ISSUE_STATUS_LABELS, initialDeparture, leftAtIso } from './issueFormat.js'
 import IssueError from './IssueError.jsx'
 
 // Xác nhận bàn giao BM03 (frame "Thủ kho · 09"): giao đủ số duyệt, ký nhận, ghi thời điểm rời kho.
@@ -25,7 +26,7 @@ export default function HandoverForm({ issue, busy, error, errors, onBack, onSub
       signedReceipt: signed,
       conditionNote: condition.trim(),
       notes: null,
-      leftAt: leftAt.iso,
+      leftAt: leftAt.iso ?? leftAtIso(leftAt.input, issue.approvedAt),
       lines: issue.lines.map((line, i) => ({ sku: line.sku, issuedQuantity: Number(issued[i]) })),
     })
   }
@@ -33,6 +34,7 @@ export default function HandoverForm({ issue, busy, error, errors, onBack, onSub
   return <form className="document-page" onSubmit={handleSubmit}>
     <PageHeader title="Xác nhận bàn giao" note={'BM03 · ' + issue.code}>
       <button type="button" className="btn btn-secondary" onClick={onBack}><Icon name="back" size={18} />Quay lại</button>
+      <PrintIssue issue={issue}/>
       <button type="submit" className="btn btn-primary" disabled={!ready}><Icon name="save" size={18} />{busy ? 'Đang xử lý…' : 'Xác nhận hoàn tất'}</button>
     </PageHeader>
 
@@ -42,7 +44,7 @@ export default function HandoverForm({ issue, busy, error, errors, onBack, onSub
         <label className="field">Đề nghị gốc<input readOnly value={issue.requestCode} /></label>
         <label className="field">Người nhận hàng<input readOnly value={issue.receiver} /></label>
         <label className="field">Thời điểm rời kho *
-          <input type="datetime-local" step="1" required value={leftAt.input} onChange={e => setLeftAt({ input: e.target.value, iso: toVietnamIso(e.target.value) })} />
+          <input type="datetime-local" step="1" required value={leftAt.input} onChange={e => setLeftAt({ input: e.target.value })} />
         </label>
         <label className="field doc-wide">Tình trạng hàng khi giao *
           <input required maxLength={200} placeholder="Ví dụ: Đủ hàng, đúng quy cách, không hư hỏng" value={condition} onChange={e => setCondition(e.target.value)} />

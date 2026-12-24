@@ -7,6 +7,8 @@ import {
   listInventory,
   listRequests,
   rejectRequest,
+  requestRequestInfo,
+  resubmitRequest,
 } from '../src/features/requests/requestApi.js'
 import {
   documentId,
@@ -69,7 +71,7 @@ test('Năm API BM02 và tồn kho gửi đúng đường dẫn, Bearer, JSON và
 
   const calls = []
   const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
-    calls.push([url, options.method ?? 'GET', options.body ? JSON.parse(options.body) : null])
+    calls.push([url, options.method ?? 'GET', options.body ? JSON.parse(options.body) : null, options.headers['If-Match']])
     assert.equal(options.headers.Authorization, 'Bearer test-token')
     if (url === '/api/requests' && (!options.method || options.method === 'GET')) {
       return Response.json([sampleRequest])
@@ -94,17 +96,21 @@ test('Năm API BM02 và tồn kho gửi đúng đường dẫn, Bearer, JSON và
   await listRequests()
   await getRequest('DX-0002')
   await createRequest(createBody)
-  await approveRequest(2)
-  await rejectRequest('DX-0002', 'Chưa có căn cứ phê duyệt đề xuất.')
+  await approveRequest(2, 1)
+  await rejectRequest('DX-0002', 'Chưa có căn cứ phê duyệt đề xuất.', 2)
+  await requestRequestInfo('DX-0002', 'Cần bổ sung kế hoạch sự kiện.', 1)
+  await resubmitRequest(2, createBody, 2)
   assert.deepEqual((await listInventory()).map(item => item.sku), ['LY-SU'])
 
   assert.deepEqual(calls, [
-    ['/api/requests', 'GET', null],
-    ['/api/requests/2', 'GET', null],
-    ['/api/requests', 'POST', createBody],
-    ['/api/requests/2/approve', 'POST', null],
-    ['/api/requests/2/reject', 'POST', { reason: 'Chưa có căn cứ phê duyệt đề xuất.' }],
-    ['/api/inventory', 'GET', null],
+    ['/api/requests', 'GET', null, undefined],
+    ['/api/requests/2', 'GET', null, undefined],
+    ['/api/requests', 'POST', createBody, undefined],
+    ['/api/requests/2/approve', 'POST', null, '"1"'],
+    ['/api/requests/2/reject', 'POST', { reason: 'Chưa có căn cứ phê duyệt đề xuất.' }, '"2"'],
+    ['/api/requests/2/request-info', 'POST', { reason: 'Cần bổ sung kế hoạch sự kiện.' }, '"1"'],
+    ['/api/requests/2/resubmit', 'POST', createBody, '"2"'],
+    ['/api/inventory', 'GET', null, undefined],
   ])
 
   // Duyệt phiếu B thiếu tồn -> giữ status 409, code INSUFFICIENT_STOCK và chi tiết SKU
@@ -120,7 +126,7 @@ test('Năm API BM02 và tồn kho gửi đúng đường dẫn, Bearer, JSON và
     )
   )
   await assert.rejects(
-    approveRequest(2),
+    approveRequest(2, 1),
     err =>
       err.status === 409 &&
       err.code === 'INSUFFICIENT_STOCK' &&

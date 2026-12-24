@@ -13,15 +13,15 @@ await using var first = new WarehouseDbContext(options);
 var requester = await first.Set<User>().SingleAsync(u => u.Username == "demo_yeucau");
 var manager = await first.Set<User>().SingleAsync(u => u.Username == "demo_quanly");
 var now = DateTimeOffset.UtcNow;
-var a = Request([new() { Sku = "LY-SU", Quantity = 7, AvailableAtCreation = 10 }]);
-var b = Request([new() { Sku = "SO-TAY", Quantity = 2, AvailableAtCreation = 5 },
-                 new() { Sku = "LY-SU", Quantity = 7, AvailableAtCreation = 10 }]);
+var a = Request([new() { Sku = "LY-SU", ItemName = "Ly sứ HCMUE", Unit = "Cái", Quantity = 7, AvailableAtCreation = 10 }]);
+var b = Request([new() { Sku = "SO-TAY", ItemName = "Sổ tay HCMUE", Unit = "Quyển", Quantity = 2, AvailableAtCreation = 5 },
+                 new() { Sku = "LY-SU", ItemName = "Ly sứ HCMUE", Unit = "Cái", Quantity = 7, AvailableAtCreation = 10 }]);
 first.AddRange(a, b);
 await first.SaveChangesAsync();
 
 await using var tx = await first.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
 await first.Database.ExecuteSqlAsync($"SELECT id FROM stock_requests WHERE id = {a.Id} FOR UPDATE");
-await new StockService(first).ReserveAsync(a.Lines.ToDictionary(l => l.Sku, l => l.Quantity), default);
+await new StockService(first).ReserveAsync(Approval(a), a.Lines.ToDictionary(l => l.Sku, l => l.Quantity), default);
 a.Approve(manager.Id, now);
 await first.SaveChangesAsync();
 
@@ -49,7 +49,7 @@ async Task TryApproveBAsync()
     secondLocked.SetResult();
     try
     {
-        await new StockService(db).ReserveAsync(request.Lines.ToDictionary(l => l.Sku, l => l.Quantity), default);
+        await new StockService(db).ReserveAsync(Approval(request), request.Lines.ToDictionary(l => l.Sku, l => l.Quantity), default);
         throw new InvalidOperationException("Đã giữ vượt tồn.");
     }
     catch (ApiException error) when (error.Code == ErrorCodes.InsufficientStock &&
@@ -60,6 +60,9 @@ async Task TryApproveBAsync()
             throw new InvalidOperationException("Đã giữ sổ một phần.");
     }
 }
+
+AuditEvent Approval(StockRequest request) => AuditEvent.For("STOCK_REQUEST", request.Id, "APPROVE", manager.Id,
+    StockRequestStatus.Pending, StockRequestStatus.Approved);
 
 StockRequest Request(List<StockRequestLine> lines) => new()
 {

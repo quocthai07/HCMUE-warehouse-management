@@ -16,6 +16,7 @@
 .permission-table input { width: 20px; height: 20px; accent-color: var(--primary); }
 
 .password-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 24px; align-items: start; }
+.password-layout .field { max-width: none; }
 .password-side { display: grid; gap: 16px; }
 .password-account { display: flex; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .password-account b { display: block; }
@@ -30,3 +31,30 @@
 @media print {
   .sidebar, .topbar, .page-actions, .notice, .priced-form .table-link { display: none !important; }
 }
+
+.audit-actions { align-self: end; }
+.app-dialog > .muted + .table-scroll { margin-top: 12px; }
+.table-scroll + .request-toolbar { margin-top: 16px; }
+.audit-changes th[scope="row"] { font-weight: 500; text-align: left; }
+.audit-changes td { overflow-wrap: anywhere; }
+.audit-changes .changed { background: #fff8e8; }
+.audit-changes .changed td:last-child { font-weight: 600; }
+.user-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+.permission-layout .permission-groups .request-card { border: none; padding: 12px; align-items: center; border-radius: 14px; }
+.permission-groups .request-card .doc-icon { background: none; color: inherit; width: 24px; height: 24px; }
+.permission-groups .request-card.selected { background: #e4f2fa; color: var(--primary); }
+.permission-layout #matrix-title::before { display: none; }
+.permission-layout .permission-table input {
+  appearance: none; display: inline-grid; place-content: center; border-radius: 4px;
+  width: 20px; height: 20px; min-height: 0; padding: 0;
+  border: 1px solid #b7c9d9; vertical-align: middle; background: white; opacity: 1;
+}
+.permission-table input:checked { background: var(--primary); border-color: var(--primary); }
+.permission-table input:checked::after {
+  content: ""; width: 10px; height: 5px; border: solid white; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg);
+}
+.permission-layout .permission-table td { height: 48px; padding-block: 8px; }
+.permission-layout .permission-groups h2::before { display: none; }
+.permission-table td:first-child { min-width: 168px; }
+.permission-layout .priced-summary + .table-footnote { margin-top: 14px; }

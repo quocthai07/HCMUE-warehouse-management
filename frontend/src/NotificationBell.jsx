@@ -15,7 +15,7 @@ import {
 } from './notifications.js'
 import './notifications.css'
 
-export default function NotificationBell({ user, open, onOpen, onClose, navigate, revision }) {
+export default function NotificationBell({ user, open, onOpen, onClose, navigate, revision, onFeedChange }) {
   const [alerts, setAlerts] = useState({ items: [], loading: true, error: '', warning: '', sources: {} })
   const [seenKeys, setSeenKeys] = useState(() => readSeenKeys(user.id))
   const [alertHistory, setAlertHistory] = useState(() => readAlertHistory(user.id))
@@ -43,7 +43,9 @@ export default function NotificationBell({ user, open, onOpen, onClose, navigate
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
         const result = await fetchNotifications({ role: user.role, userId: user.id, signal, cache })
         if (controller.signal.aborted) return
-        cache = result.nextCache
+        const latest = result.alerts.map(item => item.key).join('|')
+        if (cache.latest !== undefined && cache.latest !== latest) onFeedChange()
+        cache = { ...result.nextCache, latest }
         const seen = readSeenKeys(user.id)
         setSeenKeys(seen)
         setUnreadCache(saveUnreadCache(user.id, result.alerts, seen, { inventoryLoaded: result.inventoryLoaded }))
@@ -82,7 +84,7 @@ export default function NotificationBell({ user, open, onOpen, onClose, navigate
       window.removeEventListener('focus', run)
       document.removeEventListener('visibilitychange', run)
     }
-  }, [user.id, user.role])
+  }, [user.id, user.role, onFeedChange])
 
   useEffect(() => {
     if (revision) {
@@ -199,7 +201,7 @@ function AlertsModal({ loading, error, warning, unreadAlerts, readHistory, onMar
           <span>
             {item.title}
             <small>
-              {item.code} · {item.note}
+              {!item.title?.includes(item.code) && item.code + ' · '}{item.note}
               {!showingHistory && item.at > 0 && ` · ${formatAlertTime(item.at)}`}
               {showingHistory && item.readAt > 0 && ` · Đã đọc ${formatAlertTime(item.readAt)}`}
             </small>
