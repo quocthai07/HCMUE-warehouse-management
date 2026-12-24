@@ -9,6 +9,7 @@ using WarehouseManagement.Modules.Notifications;
 using WarehouseManagement.Modules.StockIssues;
 using WarehouseManagement.Modules.StockReceipts;
 using WarehouseManagement.Modules.StockRequests;
+using WarehouseManagement.Modules.Stocktakes;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -69,6 +70,7 @@ api.MapInventoryEndpoints();
 api.MapRequestEndpoints();
 api.MapIssueEndpoints();
 api.MapReceiptEndpoints();
+api.MapStocktakeEndpoints();
 api.MapAuditEndpoints();
 api.MapNotificationEndpoints();
 
