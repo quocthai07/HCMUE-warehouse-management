@@ -147,6 +147,28 @@ public class StocktakeUnitTests
         }
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public void DiscrepancyRequiresConfirmationForEachSku_D04(bool? confirmed)
+    {
+        var lines = new[] { new StocktakeLine { Sku = "A", BookQuantity = 10 },
+                            new StocktakeLine { Sku = "B", BookQuantity = 5 } };
+        var items = lines.ToDictionary(l => l.Sku, l => new Item { Sku = l.Sku, OnHand = l.BookQuantity });
+        var counts = new Dictionary<string, SubmitStocktakeLineDto>
+        {
+            ["A"] = new("A", 9, 9, "Thiếu một", true),
+            ["B"] = new("B", 0, 0, "Mới đếm kệ A", confirmed),
+        };
+
+        var ex = Assert.Throws<ApiException>(() => StocktakeService.EvaluateCountedLines(lines, counts, items));
+        Assert.Equal(400, StatusOf(ex));
+        Assert.Contains("Dòng B", ex.Message);
+        counts["B"] = new("B", 0, 0, "Đã hết hàng", true);
+        var evaluated = StocktakeService.EvaluateCountedLines(lines, counts, items);
+        Assert.True(evaluated.LinesBySku["B"].AllLocationsCounted);
+    }
+
     // --- T24: Sổ 7, đếm 6, đề xuất 6 -> chênh -1, bắt buộc có lý do, chuyển PENDING ---
 
     [Fact]
@@ -176,7 +198,7 @@ public class StocktakeUnitTests
 
         // Đủ lý do và đề xuất -> AllMatched = false, chuyển PENDING, Difference = -1
         var valid = StocktakeService.ValidateSubmittedLines(
-            [new SubmitStocktakeLineDto("LY-SU", CountedQuantity: 6, ProposedQuantity: 6, Reason: " Vỡ một ly ")],
+            [new SubmitStocktakeLineDto("LY-SU", CountedQuantity: 6, ProposedQuantity: 6, Reason: " Vỡ một ly ", AllLocationsCounted: true)],
             scopeMap);
         var evaluated = StocktakeService.EvaluateCountedLines(scope, valid, items);
         Assert.False(evaluated.AllMatched);
@@ -243,7 +265,7 @@ public class StocktakeUnitTests
 
         // Đề xuất xuống 6 khi đang giữ chỗ 7 -> 409 BELOW_RESERVED
         var below6 = StocktakeService.ValidateSubmittedLines(
-            [new SubmitStocktakeLineDto("LY-SU", CountedQuantity: 6, ProposedQuantity: 6, Reason: "Vỡ 4 ly")],
+            [new SubmitStocktakeLineDto("LY-SU", CountedQuantity: 6, ProposedQuantity: 6, Reason: "Vỡ 4 ly", AllLocationsCounted: true)],
             scopeMap);
         var ex = Assert.Throws<ApiException>(() => StocktakeService.EvaluateCountedLines(scope, below6, items));
         Assert.Equal(409, StatusOf(ex));
@@ -251,7 +273,7 @@ public class StocktakeUnitTests
 
         // T26 & T37: Đếm 6 nhưng tìm thấy/bù 1 hoặc giữ mức đề xuất hợp lệ = 7 (>= Reserved 7) kèm giải trình -> hợp lệ
         var exact7 = StocktakeService.ValidateSubmittedLines(
-            [new SubmitStocktakeLineDto("LY-SU", CountedQuantity: 6, ProposedQuantity: 7, Reason: "1 ly ở tủ trưng bày, chỉ giảm 3")],
+            [new SubmitStocktakeLineDto("LY-SU", CountedQuantity: 6, ProposedQuantity: 7, Reason: "1 ly ở tủ trưng bày, chỉ giảm 3", AllLocationsCounted: true)],
             scopeMap);
         var evaluated = StocktakeService.EvaluateCountedLines(scope, exact7, items);
         Assert.False(evaluated.AllMatched);

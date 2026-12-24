@@ -978,6 +978,10 @@ namespace WarehouseManagement.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("sku");
 
+                    b.Property<bool?>("AllLocationsCounted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("all_locations_counted");
+
                     b.Property<int>("BookQuantity")
                         .HasColumnType("integer")
                         .HasColumnName("book_quantity");

@@ -6,6 +6,15 @@ BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SELECT count(*) AS legacy_receipts_to_review FROM stock_receipts
 WHERE supplier_id IS NULL OR delivered_by IS NULL OR delivered_on IS NULL;
 
+-- D04: pending stocktakes created before the confirmation field must be returned for a recount.
+-- Keep historical approvals intact and let managers resolve open documents after the upgrade.
+SELECT count(*) AS pending_stocktakes_to_recount
+FROM stocktakes s
+WHERE s.status = 'PENDING' AND EXISTS (
+    SELECT FROM stocktake_lines l WHERE l.stocktake_id = s.id AND l.all_locations_counted IS NOT TRUE
+      AND (l.counted_quantity <> l.book_quantity OR l.proposed_quantity <> l.book_quantity)
+);
+
 DO $$
 DECLARE
     missing text;

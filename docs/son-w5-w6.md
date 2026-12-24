@@ -77,6 +77,8 @@ Bộ mặc định gồm 11 nhóm. Có thể chọn `python3 tests/verify-demo.p
 
 ## Phạm vi cần xác nhận trước vận hành
 
+Các phép đo trên thuộc bản trước D04. Xem [thay đổi BM05 và phiếu xác nhận D04–D06](d04-d06.md) khi nâng cấp từ bản này.
+
 - D04 và D05 cần Sơn cùng Thái xác nhận phạm vi đếm đủ các vị trí trong một kho, mốc đầu ngày Việt Nam và quy tắc đánh số phát hành.
 - D06 cần đại diện quản lý xác nhận quản trị viên đầu tiên, hạn mức, lịch và thời gian giữ bản sao. Mục tiêu đề xuất là mất tối đa 24 giờ dữ liệu và khôi phục trong 2 giờ. Cần thử lại trên hạ tầng đích và kiểm tra chéo với Tinh.
 - Máy thử không tạo được cặp mạng ảo veth. Ba container dùng chung mạng cô lập, không công bố cổng, Nginx gọi API qua loopback. Cần chạy lại Compose với mạng bridge, DNS dịch vụ, TLS, lưu trữ bền vững và lịch sao lưu thật trước phát hành.

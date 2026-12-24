@@ -574,17 +574,29 @@ def check_chain(env, folder):
         assert call(url, "/stocktakes", "POST", clerk, form, 201)["id"] == count["id"]
         call(url, "/stocktakes", "POST", clerk, {**form, "area": "Khác"}, 409)
         kk = f"/stocktakes/{count['id']}"
-        lines = [{"sku": "LY-SU", "countedQuantity": 6, "proposedQuantity": 6, "reason": "Vỡ 1 ly"},
+        lines = [{"sku": "LY-SU", "countedQuantity": 6, "proposedQuantity": 6, "reason": "Vỡ 1 ly", "allLocationsCounted": True},
                  {"sku": "SO-TAY", "countedQuantity": 5}]
         body = {"proposedAction": "Điều chỉnh về số thực đếm", "lines": lines}
         call(url, kk + "/submit", "POST", clerk, body, 428, headers={})
         call(url, kk + "/submit", "POST", clerk, {"lines": [lines[0]]}, 400)
         call(url, kk + "/submit", "POST", clerk, {**body, "lines": [{**lines[0], "reason": " "}, lines[1]]}, 400)
-        assert call(url, kk, token=clerk)["version"] == count["version"]
-        assert call(url, kk + "/submit", "POST", clerk, body)["status"] == "PENDING"
+        partial = {"sku": "LY-SU", "countedQuantity": 4, "proposedQuantity": 4, "reason": "Chỉ đếm kệ A, chưa đếm kệ B"}
+        for line in [partial, {**partial, "allLocationsCounted": False}]:
+            call(url, kk + "/submit", "POST", clerk, {"lines": [line, lines[1]]}, 400)
+        assert call(url, kk, token=clerk) == count
+        after(5)
+        pending = call(url, kk + "/submit", "POST", clerk, body)
+        assert pending["status"] == "PENDING"
+        assert [l.get("allLocationsCounted") for l in pending["lines"]] == [True, None]
         call(url, kk + "/request-info", "POST", manager, {"reason": "Kiểm lại số ly"})
-        assert call(url, kk + "/recount", "POST", clerk, {"reason": "Đếm vòng hai"})["roundNumber"] == 2
+        second = call(url, kk + "/recount", "POST", clerk, {"reason": "Đếm vòng hai"})
+        assert second["roundNumber"] == 2 and all(l.get("allLocationsCounted") is None for l in second["lines"])
+        call(url, kk + "/submit", "POST", clerk, {"lines": [partial, lines[1]]}, 400)
         assert call(url, kk + "/submit", "POST", clerk, body)["status"] == "PENDING"
+        assert sql(env, f"""SELECT after_data->>'roundNumber', after_data->'lines'->0->>'allLocationsCounted',
+            actor_id, occurred_at IS NOT NULL FROM audit_events WHERE entity_type='STOCKTAKE'
+            AND entity_key='{count["id"]}' AND action='SUBMIT' ORDER BY id""").splitlines() == ["1|true|2|t", "2|true|2|t"]
+        print("PASS  D04 per-SKU confirmation required on both rounds, no partial writes, both snapshots retained", flush=True)
         events = call(url, "/notifications?page=1&pageSize=50", token=manager)["items"]
         assert any(e["entityType"] == "STOCKTAKE" and e["entityId"] == count["id"] and e["action"] == "SUBMIT"
                    for e in events)
@@ -906,6 +918,13 @@ def check_upgrade(env, folder):
     else:
         raise AssertionError("the books were opened on held stock that has no request")
     sql(env, "UPDATE items SET reserved=0 WHERE sku='SO-TAY'")
+    migrate(env, "AddStockMovements")
+    # D04: a real pre-upgrade row cannot be counted as having confirmed all locations.
+    sql(env, """INSERT INTO stocktakes(created_at,created_by_id,area,counted_at,participants,status)
+                VALUES (now(),2,'Kệ A',now(),'Tổ kiểm kê','PENDING');
+                INSERT INTO stocktake_lines(stocktake_id,sku,item_name,unit,book_quantity,stock_version,
+                                            counted_quantity,proposed_quantity,reason)
+                SELECT 1,sku,name,unit,on_hand,stock_version,4,4,'Thiếu một' FROM items WHERE sku='SO-TAY'""")
     migrate(env)
     assert sql(env, MOVEMENTS).splitlines() == ["OPENING|1|LY-SU|OPENING|10|7", "OPENING|1|SO-TAY|OPENING|5|0"]
     assert sql(env, LEDGER) == ""
@@ -917,6 +936,18 @@ def check_upgrade(env, folder):
     with server(env, folder) as url:
         clerk = login(url, env, "demo_thukho", "CLERK")
         manager = login(url, env, "demo_quanly", "MANAGER")
+        legacy = call(url, "/stocktakes/1", token=manager)
+        assert legacy["status"] == "PENDING" and legacy["lines"][0].get("allLocationsCounted") is None
+        assert re.search(r"pending_stocktakes_to_recount\s+-+\s+1\b", verify_release(env))
+        assert call(url, "/stocktakes/1/approve", "POST", manager, status=409)["code"] == "INVALID_STATE"
+        assert call(url, "/stocktakes/1", token=manager) == legacy
+        assert sql(env, "SELECT count(*) FROM stock_movements WHERE kind='ADJUSTMENT'") == "0"
+        call(url, "/stocktakes/1/request-info", "POST", manager, {"reason": "Cần đếm đủ các vị trí"})
+        call(url, "/stocktakes/1/recount", "POST", clerk, {"reason": "Đếm cả kho"})
+        matched = call(url, "/stocktakes/1/submit", "POST", clerk, {"lines": [{"sku": "SO-TAY", "countedQuantity": 5}]})
+        assert matched["status"] == "CLOSED" and matched["roundNumber"] == 2
+        assert re.search(r"pending_stocktakes_to_recount\s+-+\s+0\b", verify_release(env))
+        print("PASS  D04 legacy pending blocked, returned for recount, matched count closed", flush=True)
         handover = {"deliveredInFull": True, "signedReceipt": True, "conditionNote": "Tốt", "lines": [{"sku": "LY-SU", "issuedQuantity": 7}],
                     "leftAt": call(url, "/issues/1", token=clerk)["approvedAt"]}
         assert call(url, "/issues/1/complete", "POST", clerk, handover)["status"] == "COMPLETED"
@@ -1108,7 +1139,7 @@ def check_deploy(env, folder):
 
 
 def verify_release(env):
-    run(env, "psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-f", "../database/verify-release.sql")
+    return run(env, "psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-f", "../database/verify-release.sql")
 
 
 def verify(check, env, folder):

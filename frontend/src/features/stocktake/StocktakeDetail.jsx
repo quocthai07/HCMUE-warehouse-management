@@ -7,7 +7,7 @@ import { listAuditEvents, ACTION_LABELS } from '../admin/adminApi.js'
 import { formatTime } from '../requests/requestFormat.js'
 import { FieldList, Heading, LoadState, Status } from '../shared/warehouseViews.jsx'
 import { PrintStocktake } from '../print/Forms.jsx'
-import { evaluateLines } from './countSheet.js'
+import { evaluateLines, locationStatus } from './countSheet.js'
 import {
   approveStocktake, getStocktake, recountStocktake, rejectStocktake, requestStocktakeInfo,
   submitStocktake, STOCKTAKE_STATUS_LABELS as labels,
@@ -53,13 +53,15 @@ function Round({ doc, user, back, reload, message }) {
   const diff = lines.filter(l => l.difference).length
   const adjustments = lines.filter(l => l.proposedQuantity != null && l.proposedQuantity !== l.bookQuantity).length
   const invalid = lines.find(l => l.problem)
-  const ready = !invalid && !!inventory.data && !busy
+  const missingScope = reviewing && lines.find(l => l.difference && l.allLocationsCounted !== true)
+  const ready = !invalid && !missingScope && !!inventory.data && !busy
   const note = editing ? draft.note || '' : doc.proposedAction
   const stale = error?.code === 'STOCKTAKE_STALE'
   const mayRecount = owner && (doc.status === 'NEEDS_INFO' || editing && (stale || lines.some(l => l.bookQuantity < reserved.get(l.sku))))
   function update(sku, field, value) {
     const record = { ...draft.rows?.[sku], [field]: value }
     if (field === 'count') record.proposed = value
+    if (field === 'count' || field === 'proposed') record.allLocationsCounted = false
     setDraft({ ...draft, rows: { ...draft.rows, [sku]: record } })
     setSaved(false)
   }
@@ -76,14 +78,15 @@ function Round({ doc, user, back, reload, message }) {
     const reason = String(new FormData(event.currentTarget).get('reason') || '').trim()
     if (operations[op] && !reason) return setError(new Error('Vui lòng ghi lý do.'))
     if (!op && (!editing || !ready)) return
+    if (op === 'approve' && (!reviewing || !ready)) return
     setBusy(true)
     setError(null)
     try {
       let next
       if (!op) next = await submitStocktake(doc.id, {
         proposedAction: note.trim() || null,
-        lines: lines.map(({ sku, countedQuantity, proposedQuantity, reason }) =>
-          ({ sku, countedQuantity, proposedQuantity, reason })),
+        lines: lines.map(({ sku, countedQuantity, proposedQuantity, reason, allLocationsCounted }) =>
+          ({ sku, countedQuantity, proposedQuantity, reason, allLocationsCounted })),
       }, doc.version)
       else if (op === 'approve') next = await approveStocktake(doc.id, doc.version)
       else next = await operations[op](doc.id, reason, doc.version)
@@ -117,6 +120,7 @@ function Round({ doc, user, back, reload, message }) {
       {doc.rejectionReason && <p className="notice warning">Ý kiến quản lý · {doc.rejectionReason}</p>}
     </section>
     <section className="panel"><Heading icon="box">Kết quả kiểm kê</Heading>
+      {editing && <p className="table-footnote">Cộng số lượng ở mọi vị trí của từng SKU trong kho. Nếu còn kệ chưa đếm, hãy lưu nháp.</p>}
       <LoadState query={inventory}/>
       <div className="table-scroll"><table className="data-table wh-table wh-count">
         <thead><tr><th>Mã SKU / Tên hàng</th><th>Tồn sổ</th><th>Thực đếm</th><th>Chênh lệch</th><th>Tồn đề xuất</th>
@@ -132,9 +136,16 @@ function Round({ doc, user, back, reload, message }) {
             <td data-label="Chênh lệch"><b>{signed(l.difference)}</b></td>
             <td data-label="Tồn đề xuất">{editing && !!l.difference ? field('proposed','Tồn đề xuất') : l.proposedQuantity ?? '—'}</td>
             {(editing || reviewing) && <td data-label="Giữ chỗ">{reserved.get(l.sku) ?? '—'}</td>}
-            <td data-label="Lý do">{editing && !!l.difference ?
+            <td data-label="Lý do">{editing && !!l.difference ? <div className="wh-count-reason">
               <input disabled={busy} className="wh-reason" aria-label={'Lý do ' + l.sku} value={draft.rows?.[l.sku]?.reason || ''} maxLength={250}
-                placeholder="Giải trình *" onChange={e => update(l.sku,'reason',e.target.value)}/> : l.reason || '—'}</td>
+                placeholder="Giải trình *" onChange={e => update(l.sku,'reason',e.target.value)}/>
+              <label className="wh-scope">
+                <input type="checkbox" disabled={busy} checked={l.allLocationsCounted}
+                  aria-label={'Đã đếm đủ mọi vị trí ' + l.sku}
+                  onChange={e => update(l.sku,'allLocationsCounted',e.target.checked)}/>
+                Đã đếm đủ mọi vị trí
+              </label>
+            </div> : <>{l.reason || '—'}{!!l.difference && <small>{locationStatus(l)}</small>}</>}</td>
           </tr>
         })}</tbody>
       </table></div>
@@ -144,7 +155,8 @@ function Round({ doc, user, back, reload, message }) {
       {editing && <p className="table-footnote">{saved ? 'Đã lưu nháp. ' : ''}Bản nháp chỉ lưu trong thẻ này. Nhập 0 nếu không còn hàng.</p>}
     </section>
     {invalid && <p className="notice warning" role="status">{invalid.sku} · {invalid.problem}</p>}
-    {!invalid && (editing || reviewing) && <p className={'notice' + (diff ? ' warning' : '')}>{diff ?
+    {missingScope && <p className="notice warning" role="alert">{missingScope.sku} · Chưa có xác nhận đếm đủ mọi vị trí. Hãy trả bổ sung để thủ kho đếm lại.</p>}
+    {!invalid && !missingScope && (editing || reviewing) && <p className={'notice' + (diff ? ' warning' : '')}>{diff ?
       diff + ' dòng chênh lệch. Chỉ cập nhật mức tồn đề xuất sau khi quản lý duyệt.' :
       'Mọi dòng đều khớp sổ. Gửi kết quả để đóng biên bản.'}</p>}
     {error && <div className="error-banner" role="alert">{error.message}
@@ -184,7 +196,7 @@ function RoundHistory({ id }) {
         {snapshot?.roundNumber && 'Vòng ' + snapshot.roundNumber + ' · '}{ACTION_LABELS[event.action] || event.action} · {event.actorName} · {formatTime(event.occurredAt)}
       </summary>
         <p>{event.reason || 'Không có ghi chú'}</p>
-        {snapshot?.lines?.map(l => <p key={l.sku}><b>{l.sku}</b> · Sổ {l.bookQuantity} · Đếm {l.countedQuantity ?? '—'} · Đề xuất {l.proposedQuantity ?? '—'} {l.reason}</p>)}
+        {snapshot?.lines?.map(l => <p key={l.sku}><b>{l.sku}</b> · Sổ {l.bookQuantity} · Đếm {l.countedQuantity ?? '—'} · Đề xuất {l.proposedQuantity ?? '—'} {l.reason}{!!l.difference && ' · ' + locationStatus(l)}</p>)}
       </details>
     })}
   </section>

@@ -43,7 +43,9 @@ Khi có chênh lệch, mở phiếu nhập và chọn **Ghi đối soát NCC** n
 Thủ kho vào **Kiểm kê → Lập biên bản**, nhập khu vực và thành phần tham gia. Chọn tất cả mặt hàng đang áp dụng hoặc chọn các SKU cụ thể. Bấm **Mở đợt kiểm kê** để máy chủ cấp mã KK và ghi nhận mốc tồn.
 
 - Mỗi dòng phải có số thực đếm. Ô trống có nghĩa là chưa kiểm tra, còn 0 nghĩa là đã kiểm tra và không còn hàng.
-- Với dòng lệch, nhập lý do và kiểm tra mức tồn đề xuất. Mức đề xuất phải đủ cho lượng đang giữ chỗ. Dòng khớp sổ giữ nguyên số tồn.
+- Với mỗi SKU đã chọn, cộng số lượng ở tất cả vị trí trong kho, kể cả kệ khác hoặc tủ trưng bày. Nếu chưa đếm xong, chọn **Lưu nháp**.
+- Với dòng lệch, nhập lý do, kiểm tra mức tồn đề xuất rồi chọn **Đã đếm đủ mọi vị trí** trên chính dòng đó. Sửa số đếm hoặc mức đề xuất sẽ bỏ dấu xác nhận. Mức đề xuất phải đủ cho lượng đang giữ chỗ. Dòng khớp sổ giữ nguyên số tồn.
+- Với biên bản chờ duyệt cũ thiếu xác nhận, quản lý chọn **Trả bổ sung**. Thủ kho mở vòng **Đếm lại** và xác nhận lại từng dòng lệch. Không sửa biên bản đã duyệt.
 - **Lưu nháp** lưu các số đang nhập trong thẻ hiện tại. Đóng thẻ có thể mất phần nhập dở. Mã biên bản đã mở vẫn có trên máy chủ.
 - Nếu khớp toàn bộ, **Gửi kết quả kiểm kê** sẽ đóng biên bản. Nếu lệch, chọn **Gửi đề nghị điều chỉnh**. Khi đang chờ duyệt, số tồn chưa thay đổi.
 - Quản lý mở biên bản từ hàng chờ, đối chiếu và chọn duyệt, từ chối hoặc trả bổ sung. Khi được yêu cầu đếm lại, thủ kho đã mở biên bản chọn **Đếm lại** và nhập lý do. Vòng mới lấy mốc mới. Quản lý có thể mở **Lịch sử các vòng đếm** để xem số cũ.
