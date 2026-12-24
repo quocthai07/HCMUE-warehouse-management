@@ -499,7 +499,7 @@ export function buildNotifications({
 
 // Mỗi lần trả bổ sung / gửi lại có một sự kiện riêng, kể cả khi trạng thái lặp lại.
 const eventKey = event => 'event-' + event.id + '-' + timestampOf(event.occurredAt)
-const icons = { requests: 'request', issues: 'outbound', receipts: 'inbox' }
+const icons = { stocktake: 'shield', requests: 'request', issues: 'outbound', receipts: 'inbox' }
 
 export function buildEventAlerts(events, role) {
   return events.filter(event => Object.hasOwn(DOCUMENTS, event.entityType)

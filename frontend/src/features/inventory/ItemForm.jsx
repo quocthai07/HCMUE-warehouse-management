@@ -45,7 +45,7 @@ export default function ItemForm({ item, onSaved, onClose }) {
       const saved = creating
         ? await createItem({ sku: form.sku.trim().toUpperCase(), ...body })
         : await updateItem(item.sku, body)
-      onSaved(saved, creating)
+      onSaved(saved, creating, body.reason)
     } catch (err) {
       setError(err.message)
       setBusy(false)

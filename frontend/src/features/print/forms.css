@@ -1,0 +1,24 @@
+.wh-paper { display: none; }
+@media print {
+  @page { size: A4 portrait; margin: 15mm 13mm; }
+  body:has(.wh-paper) #root { display:none !important; }
+  html:has(.wh-paper), body:has(.wh-paper), html:has(.print-issue), body:has(.print-issue) {
+    display:block; height:auto; min-width:0; overflow:visible; background:white;
+  }
+  .wh-paper { display:block; color:black; line-height:1.35; font:11pt/1.35 "Times New Roman", serif; overflow-wrap:anywhere; }
+  .wh-paper header, .wh-paper footer { display:flex; justify-content:space-between; text-align:center; }
+  .wh-paper h1 { text-align:center; text-transform:uppercase; font-size:15pt; margin:6mm auto; break-after:avoid; color:black; }
+  .wh-paper dl { display:block; columns:2; column-gap:8mm; margin-bottom:5mm; }
+  .wh-paper dl div { break-inside:avoid; margin:0 0 1.5mm; }
+  .wh-paper dt,.wh-paper dd { display:inline; margin:0; }
+  .wh-paper dt { font-weight:700; margin-right:2mm; }
+  .wh-paper dd,.wh-paper p { white-space:pre-wrap; }
+  .wh-paper table { width:99.5%; border-collapse:collapse; text-align:center; font:10pt/1.25 "Times New Roman",serif; }
+  .wh-paper :is(th,td) { padding:1.6mm 1mm; border:1px solid #333; }
+  .wh-paper th:first-child { width:9mm; }
+  .wh-paper thead,.print-issue thead { display:table-header-group; }
+  .wh-paper tr,.wh-paper footer,.wh-paper header,.print-issue tr { break-inside:avoid; }
+  .wh-paper p { margin:2mm 0; }
+  .wh-paper footer { justify-content:space-around; padding:7mm 0 25mm; }
+  .wh-paper footer div { flex:1; }
+}

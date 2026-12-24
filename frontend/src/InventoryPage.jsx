@@ -1,3 +1,4 @@
+import { PrintItem } from './features/print/Forms.jsx'
 import { useEffect, useState } from 'react'
 import { useActionFeedback } from './useActionFeedback.js'
 import DeleteItemDialog from './features/inventory/DeleteItemDialog.jsx'
@@ -14,10 +15,15 @@ const fmt = value => Number(value || 0).toLocaleString('vi-VN')
 const fold = value => String(value ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim()
 
 // view "catalog" = Danh mục quà (BM01: ngưỡng, trạng thái áp dụng); view "inventory" = Tra cứu tồn kho.
-export default function InventoryPage({ view = 'inventory', role, initialSearch = '', lowOnly = false }) {
+export default function InventoryPage({ view = 'inventory', role, user, navigate, initialSearch = '', lowOnly = false }) {
   const catalog = view === 'catalog'
   // Cảnh báo tồn thấp và ghi danh mục (API /items, /categories) dành cho thủ kho và quản lý kho.
   const staff = role === 'CLERK' || role === 'MANAGER'
+  const [lastChange, setLastChange] = useState(null)
+  function record(action, before, after, reason) {
+    setLastChange({ action, entityKey: after.sku, actorName: user.fullName || user.username,
+      occurredAt: new Date().toISOString(), before, after, reason })
+  }
   const [items, setItems] = useState(null)
   const [error, setError] = useState(null)
   const [reload, setReload] = useState(0)
@@ -76,6 +82,9 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
       </PageHeader>
       : <PageHeader title="Tra cứu tồn kho" note="Tra cứu theo mã SKU, tên và nhóm quà lưu niệm" />}
 
+    {catalog && lastChange && <div className="notice wh-buttons">
+      Đã ghi nhận thay đổi cho {lastChange.entityKey}. <PrintItem entry={lastChange}/>
+    </div>}
     <section className="panel">
       <h2>Bộ lọc</h2>
       <form className="filter-bar" onSubmit={applyFilters}>
@@ -120,6 +129,7 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
               <td>{fmt(item.minimumStock)}</td>
               <td>{item.isActive === false ? <span className="badge">Ngưng áp dụng</span> : <span className="badge ok">Đang áp dụng</span>}</td>
               {staff && <td className="mg-row-actions">
+                {role === 'MANAGER' && <button className="table-link" onClick={() => navigate('audit','sku-' + item.sku)}>Lịch sử / In</button>}
                 <button className="table-link" onClick={() => { setEditing(item) }}>Sửa</button>
                 <button className="table-link" onClick={() => { setToggling(item) }}>
                   {item.isActive === false ? 'Áp dụng lại' : 'Ngưng'}
@@ -154,14 +164,16 @@ export default function InventoryPage({ view = 'inventory', role, initialSearch 
     {managingCategories && <CategoryManager onClose={() => setManagingCategories(false)} onSaved={refresh} />}
 
     {toggling && <ItemStatusDialog item={toggling} onClose={() => setToggling(null)}
-      onSaved={deactivated => {
+      onSaved={(deactivated, saved, reason) => {
+        record(deactivated ? 'DEACTIVATE' : 'REACTIVATE', toggling, saved, reason)
         notify(deactivated ? `Đã ngưng áp dụng ${toggling.sku}. Lịch sử chứng từ được giữ nguyên.` : `Đã áp dụng lại ${toggling.sku}.`)
         setToggling(null)
         refresh()
       }} />}
 
     {editing && <ItemForm item={editing === 'new' ? null : editing} onClose={() => setEditing(null)}
-      onSaved={(saved, created) => {
+      onSaved={(saved, created, reason) => {
+        record(created ? 'CREATE' : 'UPDATE', created ? null : editing, saved, reason)
         setEditing(null)
         notify(created ? `Đã thêm ${saved.sku} · ${saved.name}.` : `Đã cập nhật ${saved.sku}.`)
         refresh()

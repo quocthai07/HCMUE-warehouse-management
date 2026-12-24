@@ -15,9 +15,11 @@ test('Cảnh báo tồn thấp chỉ dành cho thủ kho và quản lý; thông 
   assert.deepEqual(pickAlerts(data, 'REQUESTER').notifications, data.notifications)
 })
 
-test('Loại phiếu chưa có trang chi tiết thì không hiện để tránh mở nhầm', () => {
+test('Thông báo kiểm kê dẫn đến biên bản KK, bỏ qua loại chưa hỗ trợ', () => {
   const stocktake = event(10, 'STOCKTAKE', 1, 'APPROVE', 'APPROVED')
-  assert.deepEqual(pickAlerts({ items: [], notifications: [stocktake] }, 'MANAGER').notifications, [])
+  assert.deepEqual(pickAlerts({ items: [], notifications: [stocktake, event(11, 'UNKNOWN', 3)] }, 'MANAGER').notifications, [stocktake])
+  assert.equal(notificationText(stocktake).page, 'stocktake')
+  assert.equal(notificationText(stocktake).code, 'KK-0001')
 })
 
 test('Thông báo dẫn đúng phiếu, viết bằng lời và kèm lý do', () => {

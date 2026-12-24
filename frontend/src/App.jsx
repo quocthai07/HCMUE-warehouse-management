@@ -11,6 +11,11 @@ import ClerkOverview from './ClerkOverview.jsx'
 import ServerIssues from './features/issues/ServerIssues.jsx'
 import ServerReceipts from './features/receipts/ServerReceipts.jsx'
 import ServerRequests from './features/requests/ServerRequests.jsx'
+import NextApproval from './features/approvals/NextApproval.jsx'
+import Approvals from './features/approvals/Approvals.jsx'
+import StockReport from './features/reports/StockReport.jsx'
+import { listStocktakes, STOCKTAKE_STATUS_LABELS } from './features/stocktake/stocktakeApi.js'
+import './workflows.css'
 import Stocktake from './features/stocktake/Stocktake.jsx'
 import ChangePassword from './ChangePassword.jsx'
 import Users from './features/admin/Users.jsx'
@@ -38,7 +43,9 @@ const pages = {
   requests: { label: 'Đề nghị cấp quà', icon: 'request', roles: ALL },
   receipts: { label: 'Nhập hàng', icon: 'download', roles: STAFF },
   issues: { label: 'Xuất hàng', icon: 'upload', roles: STAFF },
-  stocktake: { label: 'Kiểm kê', icon: 'shield', roles: ['CLERK'] },
+  stocktake: { label: 'Kiểm kê', icon: 'shield', roles: STAFF },
+  approvals: { label: 'Hàng chờ xét duyệt', icon: 'approve', roles: ['MANAGER'] },
+  reports: { label: 'Báo cáo tồn kho', icon: 'report', roles: ['MANAGER'] },
   suppliers: { label: 'Nhà cung cấp', icon: 'warehouse', roles: STAFF },
   users: { label: 'Người dùng', icon: 'users', roles: ['MANAGER'], account: true },
   permissions: { label: 'Cấp quyền', icon: 'shield', roles: ['MANAGER'], account: true },
@@ -47,11 +54,14 @@ const pages = {
 }
 
 // Thứ tự menu của quản lý theo bản thiết kế; các trang duyệt đề nghị và danh mục giữ lại phía sau.
-const MANAGER_ORDER = ['dashboard', 'receipts', 'issues', 'suppliers', 'requests', 'catalog', 'inventory']
+const MANAGER_ORDER = ['dashboard', 'approvals', 'receipts', 'issues', 'stocktake', 'reports', 'suppliers', 'requests', 'catalog', 'inventory']
 
 function readRoute() {
-  const [page, mode] = window.location.hash.slice(1).split('/')
-  return { page: Object.hasOwn(pages, page) ? page : 'dashboard', mode }
+  const [path, query = ''] = window.location.hash.slice(1).split('?')
+  const [page, mode] = path.split('/')
+  const back = new URLSearchParams(query).get('back')
+  return { page: Object.hasOwn(pages, page) ? page : 'dashboard', mode, query,
+    back: /^(approvals|reports)(\?|$)/.test(back || '') ? back : null }
 }
 
 export default function App() {
@@ -134,6 +144,7 @@ function Workspace({ user, onLogout, onPasswordChanged, welcome }) {
   const [detailVersion, setDetailVersion] = useState(0)
   const page = pages[route.page].roles.includes(user.role) ? route.page : 'dashboard'
   const info = pages[page]
+  const origin = user.role === 'MANAGER' && route.mode && route.back
 
   useEffect(() => {
     const updateRoute = () => { setRoute(readRoute()); setExpanded(false); setDialog('') }
@@ -197,18 +208,25 @@ function Workspace({ user, onLogout, onPasswordChanged, welcome }) {
         </header>
         <ActionFeedbackContext.Provider value={notify}>
           <main key={detailVersion} id="main-content" className="workspace-content" tabIndex={-1}>
+            {origin && <div className="wh-buttons wh-return"><button className="table-link" onClick={() => navigate(origin)}>
+              <Icon name="back" size={17}/> {origin.startsWith('reports') ? 'Trở về báo cáo' : 'Trở về hàng chờ'}
+            </button>
+              {origin.startsWith('approvals') && <NextApproval key={route.page + route.mode} page={page} mode={route.mode} origin={origin} navigate={navigate}/>}
+            </div>}
             {page === 'dashboard' ? (user.role === 'CLERK' ? <ClerkOverview revision={feedVersion} navigate={navigate} /> : user.role === 'MANAGER' ? <ManagerOverview revision={feedVersion} navigate={navigate} /> : <Overview revision={feedVersion} navigate={navigate} />)
               : user.role === 'MANAGER' && route.mode === 'new' && (page === 'receipts' || page === 'issues')
                 ? <PricedDocumentForm key={page} type={page.slice(0, -1)} user={user} onBack={() => navigate(page)} />
-              : page === 'catalog' || page === 'inventory' ? <InventoryPage key={page + (route.mode || '')} view={page} role={user.role} navigate={navigate}
+              : page === 'catalog' || page === 'inventory' ? <InventoryPage key={page + (route.mode || '')} view={page} user={user} role={user.role} navigate={navigate}
                 initialSearch={route.mode?.startsWith('sku-') ? route.mode.slice(4) : ''} lowOnly={route.mode === 'low'} />
               : page === 'requests' ? <ServerRequests role={user.role} username={user.username} mode={route.mode} navigate={navigate} onOpenIssue={issueId => navigate('issues', String(issueId))} onCreateIssue={request => navigate('issues', 'from-' + request.id)} />
               : page === 'receipts' ? <ServerReceipts role={user.role} mode={route.mode} navigate={navigate} />
-              : page === 'stocktake' ? <Stocktake key={route.mode} user={user} mode={route.mode} navigate={navigate} />
+              : page === 'approvals' ? <Approvals query={route.query} navigate={navigate} revision={feedVersion}/>
+              : page === 'reports' ? <StockReport user={user} query={route.query} navigate={navigate}/>
+              : page === 'stocktake' ? <Stocktake key={route.mode} user={user} mode={route.mode} query={origin ? '' : route.query} revision={feedVersion} navigate={navigate} />
               : page === 'password' ? <ChangePassword user={user} onChanged={onPasswordChanged} />
-              : page === 'suppliers' ? <Suppliers />
+              : page === 'suppliers' ? <Suppliers navigate={navigate}/>
               : page === 'users' ? <Users key={route.mode} initialId={route.mode} user={user} navigate={navigate} />
-              : page === 'audit' ? <AuditLog navigate={navigate} />
+              : page === 'audit' ? <AuditLog key={route.mode} navigate={navigate} sku={route.mode?.startsWith('sku-') ? route.mode.slice(4) : ''}/>
               : page === 'permissions' ? <Permissions initialRole={route.mode} navigate={navigate} />
               : <ServerIssues role={user.role} mode={route.mode} navigate={navigate} />}
           </main>
@@ -268,8 +286,8 @@ function SearchLookup({ role, navigate, onClose }) {
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
     Promise.all([readInventory(signal), listRequests(signal),
-      staff ? listIssues(signal) : [], staff ? listReceipts(signal) : []])
-      .then(([items, requests, issues, receipts]) => { if (!controller.signal.aborted) setData({ items, requests, issues, receipts }) })
+      staff ? listIssues(signal) : [], staff ? listReceipts(signal) : [], staff ? listStocktakes('', signal) : []])
+      .then(([items, requests, issues, receipts, counts]) => { if (!controller.signal.aborted) setData({ items, requests, issues, receipts, counts }) })
       .catch(err => { if (!controller.signal.aborted) setError(err.message) })
     return () => controller.abort()
   }, [staff])
@@ -297,7 +315,11 @@ function SearchLookup({ role, navigate, onClose }) {
       go: () => navigate('receipts', String(receipt.id)),
     }))
     const text = search.trim().toLowerCase()
-    rows = [...requests, ...issues, ...receipts, ...items].filter(row => (row.code + ' ' + row.title + ' ' + row.note).toLowerCase().includes(text))
+    const counts = data.counts.map(count => ({
+      key: count.code, icon: 'shield', title: count.area, code: count.code,
+      note: STOCKTAKE_STATUS_LABELS[count.status], go: () => navigate('stocktake', String(count.id)),
+    }))
+    rows = [...requests, ...issues, ...receipts, ...counts, ...items].filter(row => (row.code + ' ' + row.title + ' ' + row.note).toLowerCase().includes(text))
   }
 
   return <Modal title="Tìm kiếm nhanh" onClose={onClose}>

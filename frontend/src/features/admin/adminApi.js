@@ -49,18 +49,26 @@ export function userProblem(draft, creating) {
 
 // Nhật ký quản trị, chỉ đọc.
 export const ENTITY_LABELS = {
+  STOCKTAKE: 'Kiểm kê', STOCK_REPORT: 'Báo cáo tồn kho',
   STOCK_REQUEST: 'Đề nghị cấp quà', STOCK_ISSUE: 'Phiếu xuất', STOCK_RECEIPT: 'Phiếu nhập', ITEM: 'Mặt hàng', USER: 'Tài khoản', OPENING: 'Mở sổ',
 }
 export const ACTION_LABELS = {
   CREATE: 'Lập mới', UPDATE: 'Sửa', APPROVE: 'Duyệt', REJECT: 'Từ chối', REQUEST_INFO: 'Trả bổ sung', RESUBMIT: 'Gửi lại', COMPLETE: 'Hoàn tất',
   DEACTIVATE: 'Ngưng áp dụng', REACTIVATE: 'Áp dụng lại', DELETE: 'Xóa', LOCK: 'Khóa', UNLOCK: 'Mở khóa', CHANGE_PASSWORD: 'Đổi mật khẩu',
+  SUBMIT: 'Gửi kiểm kê', RECOUNT: 'Đếm lại', EXPORT: 'Xuất báo cáo', RECONCILE: 'Đối soát',
   BOOTSTRAP: 'Tạo quản lý đầu tiên', OPENING: 'Mở sổ',
 }
 export const AUDIT_STATUS_LABELS = {
   PENDING: 'Chờ duyệt', NEEDS_INFO: 'Chờ bổ sung', APPROVED: 'Đã duyệt', READY: 'Đã duyệt', REJECTED: 'Từ chối', COMPLETED: 'Hoàn tất',
+  COUNTING: 'Đang đếm', CLOSED: 'Khớp sổ',
   ACTIVE: 'Hoạt động', INACTIVE: 'Ngưng áp dụng', LOCKED: 'Đã khóa',
 }
 const FIELD_LABELS = {
+  roundNumber: 'Vòng đếm', countedAt: 'Mốc kiểm kê', participants: 'Thành phần', itemName: 'Tên hàng',
+  bookQuantity: 'Tồn sổ', countedQuantity: 'Thực đếm', proposedQuantity: 'Đề xuất', difference: 'Chênh lệch',
+  stockVersion: 'Phiên bản tồn', proposedAction: 'Đề xuất xử lý', reason: 'Lý do', status: 'Trạng thái',
+  format: 'Định dạng', dataVersion: 'Phiên bản', itemCount: 'Số mặt hàng', remarks: 'Nhận xét', warehouse: 'Kho',
+  from: 'Từ ngày', to: 'Đến ngày', sku: 'Mã hàng',
   name: 'Tên', categoryId: 'Mã số nhóm hàng', unit: 'Đơn vị tính', specification: 'Quy cách', minimumStock: 'Ngưỡng cảnh báo', isActive: 'Đang hoạt động',
   id: 'Mã số', username: 'Tên đăng nhập', fullName: 'Họ tên', role: 'Vai trò', department: 'Bộ phận', phone: 'Điện thoại',
   area: 'Khu vực', shift: 'Ca làm việc', approvalLevel: 'Cấp duyệt', approvalLimit: 'Hạn mức duyệt',
@@ -75,6 +83,7 @@ export const listAuditEvents = (filters, page, signal) => readPage('/audit-event
 
 /** Máy chủ so khớp đúng khóa: mã in trên phiếu (PX-0012) đổi thành loại phiếu và số, SKU viết hoa như lúc lưu. */
 export function auditQuery(filters) {
+  if (filters.entityType === 'STOCK_REPORT') return { ...filters, entityKey: filters.entityKey.trim() }
   const entityKey = filters.entityKey.trim().toUpperCase()
   const [, prefix, id] = /^([A-Z]{2})-0*(\d+)$/.exec(entityKey) ?? []
   const type = Object.keys(DOCUMENTS).find(key => DOCUMENTS[key].prefix === prefix)

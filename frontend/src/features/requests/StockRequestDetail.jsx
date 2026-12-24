@@ -1,3 +1,4 @@
+import { PrintRequest } from '../print/Forms.jsx'
 import { useActionFeedback } from '../../useActionFeedback.js'
 import { useEffect, useState } from 'react'
 import { isStale } from '../../api.js'
@@ -217,6 +218,7 @@ export default function StockRequestDetail({
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={refresh}>
             Làm mới
           </button>
+          <PrintRequest doc={request}/>
           {canOpenIssue && (
             onOpenIssue ? (
               <button

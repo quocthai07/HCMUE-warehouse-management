@@ -1,3 +1,4 @@
+import { PrintReceipt } from '../print/Forms.jsx'
 import { useActionFeedback } from '../../useActionFeedback.js'
 import { useEffect, useState } from 'react'
 import { isStale } from '../../api.js'
@@ -109,6 +110,7 @@ export default function ReceiptDetail({ receiptId, role, onBack, onUpdated }) {
   return <>
     <PageHeader title={'Phiếu nhập ' + receipt.code} note={'BM04 · ' + receipt.supplierName}>
       {back}
+      <PrintReceipt doc={receipt}/>
       {canReconcile && <button type="button" className="btn btn-secondary" disabled={busy}
         onClick={() => { setReconciling(value => !value); setError('') }}>Ghi đối soát NCC</button>}
       {canResubmit && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setEditing(true)}>
