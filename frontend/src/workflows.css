@@ -12,7 +12,7 @@
 .wh-filters .field:first-child { flex-grow: 1.4; }
 .wh-filters .wh-buttons { min-height: 46px; }
 .wh-page :is(input,select,textarea) { max-width: 100%; }
-.wh-page textarea, .wh-count input {
+.wh-page textarea, .wh-count input:not([type="checkbox"]) {
   border: 1px solid #c6d6ea; border-radius: 10px; padding: 9px 12px;
   font: inherit; background: white; color: var(--text);
 }
@@ -35,8 +35,10 @@
 .wh-list { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit,minmax(min(230px,100%),1fr)); margin: 0; overflow-wrap: anywhere; }
 .wh-list dt { font-size: .8125rem; color: var(--muted); }
 .wh-list dd { margin: 5px 0 0; font-weight: 500; }
-.wh-count input { width: 78px; padding: 7px; }
-.wh-count input.wh-reason { width: 160px; }
+.wh-count input:not([type="checkbox"]) { width: 78px; padding: 7px; }
+.wh-scope { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: .875rem; cursor: pointer; }
+.wh-scope input[type="checkbox"] { width: 17px; height: 17px; min-height: 0; padding: 0; margin: 0; flex: none; accent-color: var(--primary); }
+.wh-count input.wh-reason { width: 176px; }
 .wh-metrics { display: grid; grid-template-columns: repeat(5,1fr); gap: 12px; }
 .wh-metrics div { border-right: 1px solid var(--border); padding: 6px 14px; font-size: .85rem; color: var(--muted); }
 .wh-metrics div:last-child { background: var(--primary-soft); border: 0; border-radius: 12px; color: var(--primary); }
@@ -48,10 +50,11 @@
   .wh-count thead { display: none; }
   .wh-count tr { padding: 10px; }
   .wh-count tr + tr { border-top: 1px solid var(--border); }
-  .wh-count tr td { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px; border: 0; white-space: normal; flex-wrap: wrap; }
+  .wh-count tr td { display: flex; height: auto; min-height: 48px; align-items: center; justify-content: space-between; gap: 6px; padding: 6px; border: 0; white-space: normal; flex-wrap: wrap; }
   .wh-count td::before { content: attr(data-label); font-weight: 500; color: var(--muted); }
   .wh-count td small { margin-left: auto; }
-  .wh-count input.wh-reason { flex: 1; max-width: 350px; }
+  .wh-count .wh-count-reason { flex: 1 1 175px; max-width: 350px; }
+  .wh-count input.wh-reason { width: 100%; }
 }
 @media (max-width: 760px) {
   .wh-metrics { grid-template-columns: repeat(2,1fr); }

@@ -4,6 +4,7 @@ import Icon from '../../Icon.jsx'
 import { usePrintPreview } from '../../useActionFeedback.js'
 import { formatTime, REQUEST_STATUS_LABELS } from '../requests/requestFormat.js'
 import { RECEIPT_STATUS_LABELS } from '../receipts/receiptApi.js'
+import { locationStatus } from '../stocktake/countSheet.js'
 import { STOCKTAKE_STATUS_LABELS } from '../stocktake/stocktakeApi.js'
 import { ACTION_LABELS } from '../admin/adminApi.js'
 import { number, signed } from '../reports/reportFormat.js'
@@ -100,7 +101,8 @@ export function PrintStocktake({ doc }) {
       ...review(doc),['Áp dụng',stamp(doc.appliedById,doc.appliedAt)]]}>
     <Grid headers={[...columns,'Tồn sổ','Đếm','Chênh','Đề xuất','Sau cập nhật','Lý do']} rows={doc.lines.map(l =>
       [...item(l),l.bookQuantity,l.countedQuantity,l.difference == null ? null : signed(l.difference),l.proposedQuantity,
-        doc.status === 'APPROVED' ? l.proposedQuantity : doc.status === 'CLOSED' ? l.bookQuantity : null,l.reason])}/>
+        doc.status === 'APPROVED' ? l.proposedQuantity : doc.status === 'CLOSED' ? l.bookQuantity : null,
+        [l.reason, locationStatus(l)].filter(Boolean).join(' · ') || null])}/>
     <p>Đề xuất xử lý · {doc.proposedAction || '—'}</p>
   </Sheet>
 }

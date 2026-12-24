@@ -64,6 +64,7 @@ public class StocktakeLineConfiguration : IEntityTypeConfiguration<StocktakeLine
         builder.Property(x => x.Difference).HasColumnName("difference")
             .HasComputedColumnSql("counted_quantity - book_quantity", stored: true);
         builder.Property(x => x.ProposedQuantity).HasColumnName("proposed_quantity");
+        builder.Property(x => x.AllLocationsCounted).HasColumnName("all_locations_counted");
         builder.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(250);
 
         builder.HasOne<Item>().WithMany().HasForeignKey(x => x.Sku).OnDelete(DeleteBehavior.Restrict);

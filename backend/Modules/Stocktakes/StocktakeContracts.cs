@@ -12,7 +12,8 @@ public record SubmitStocktakeLineDto(
     string? Sku,
     int? CountedQuantity,
     int? ProposedQuantity,
-    string? Reason);
+    string? Reason,
+    bool? AllLocationsCounted = null);
 
 public record SubmitStocktakeRequest(
     string? ProposedAction,
@@ -40,7 +41,8 @@ public record StocktakeLineDto(
     int? CountedQuantity,
     int? Difference,
     int? ProposedQuantity,
-    string? Reason);
+    string? Reason,
+    bool? AllLocationsCounted);
 
 public record StocktakeDto(
     long Id,

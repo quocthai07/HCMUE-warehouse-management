@@ -125,6 +125,7 @@ public class StocktakeService(WarehouseDbContext db, StockService stock)
             line.CountedQuantity = next.Counted;
             line.ProposedQuantity = next.Proposed;
             line.Reason = next.Reason;
+            line.AllLocationsCounted = next.AllLocationsCounted;
         }
 
         if (evaluated.AllMatched)
@@ -168,6 +169,7 @@ public class StocktakeService(WarehouseDbContext db, StockService stock)
             line.CountedQuantity = null;
             line.ProposedQuantity = null;
             line.Reason = null;
+            line.AllLocationsCounted = null;
         }
         stocktake.Recount(now);
 
@@ -188,6 +190,13 @@ public class StocktakeService(WarehouseDbContext db, StockService stock)
         // T25 & T26: Kiểm tra lại mốc phiên bản tồn và lượng giữ chỗ dưới khóa SKU trước khi ghi sổ.
         EnsureSnapshotFresh(orderedLines, items, "Tồn kho đã thay đổi sau mốc kiểm kê. Hãy trả bổ sung để thủ kho kiểm đếm lại.");
         EnsureNotBelowReserved(orderedLines, items);
+
+        // D04. Phiếu chờ duyệt trước khi nâng cấp phải được trả về để đếm lại.
+        var unconfirmed = orderedLines.FirstOrDefault(l =>
+            (l.CountedQuantity != l.BookQuantity || l.ProposedQuantity != l.BookQuantity) && l.AllLocationsCounted != true);
+        if (unconfirmed is not null)
+            throw Conflict(ErrorCodes.InvalidState,
+                $"Dòng {unconfirmed.Sku} chưa xác nhận đã đếm đủ mọi vị trí trong kho. Hãy trả bổ sung để đếm lại.");
 
         // T37 & RBTV7: Chỉ ghi biến động ADJUSTMENT cho các SKU có thay đổi thực tế (ProposedQuantity - OnHand != 0).
         var changedLines = orderedLines
@@ -380,7 +389,7 @@ public class StocktakeService(WarehouseDbContext db, StockService stock)
             throw Conflict(ErrorCodes.StocktakeStale, message, stale);
     }
 
-    internal record EvaluatedLine(int Counted, int Proposed, string? Reason);
+    internal record EvaluatedLine(int Counted, int Proposed, string? Reason, bool? AllLocationsCounted);
     internal record EvaluatedStocktake(bool AllMatched, Dictionary<string, EvaluatedLine> LinesBySku);
 
     internal static EvaluatedStocktake EvaluateCountedLines(
@@ -430,13 +439,15 @@ public class StocktakeService(WarehouseDbContext db, StockService stock)
                 allMatched = false;
                 if (reason is null)
                     throw BadRequest($"Dòng {line.Sku}: có chênh lệch nên bắt buộc nhập lý do giải trình.");
+                if (input.AllLocationsCounted != true)
+                    throw BadRequest($"Dòng {line.Sku}: cần xác nhận đã đếm đủ mọi vị trí trong kho trước khi gửi điều chỉnh.");
             }
 
             var reserved = currentItems[line.Sku].Reserved;
             if (proposed < reserved)
                 belowReserved.Add(new BelowReservedItem(line.Sku, proposed, reserved));
 
-            result[line.Sku] = new EvaluatedLine(counted, proposed, reason);
+            result[line.Sku] = new EvaluatedLine(counted, proposed, reason, hasDifference ? input.AllLocationsCounted : null);
         }
 
         // Chỉ kiểm tra BELOW_RESERVED khi có đề xuất điều chỉnh (nếu mọi dòng đều khớp BookQuantity == OnHand >= Reserved thì luôn hợp lệ).
@@ -483,6 +494,7 @@ public class StocktakeService(WarehouseDbContext db, StockService stock)
                 Difference = l.CountedQuantity is { } c ? (int?)(c - l.BookQuantity) : null,
                 l.ProposedQuantity,
                 l.Reason,
+                l.AllLocationsCounted,
             })
             .ToList(),
     };
@@ -514,7 +526,8 @@ public class StocktakeService(WarehouseDbContext db, StockService stock)
                 l.CountedQuantity,
                 l.CountedQuantity is { } c ? c - l.BookQuantity : null,
                 l.ProposedQuantity,
-                l.Reason))
+                l.Reason,
+                l.AllLocationsCounted))
             .ToList());
 
     static DateTimeOffset Now()

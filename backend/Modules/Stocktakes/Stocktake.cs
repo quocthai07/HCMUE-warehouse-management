@@ -107,4 +107,7 @@ public class StocktakeLine
     public int? Difference { get; private set; }
     public int? ProposedQuantity { get; set; }
     public string? Reason { get; set; }
+
+    /// <summary>Xác nhận của thủ kho ở vòng hiện tại. Null khi chưa xác nhận, dòng khớp sổ hoặc dữ liệu cũ.</summary>
+    public bool? AllLocationsCounted { get; set; }
 }

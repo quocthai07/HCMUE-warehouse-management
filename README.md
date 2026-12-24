@@ -151,6 +151,8 @@ docker compose exec -T postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES
 
 ### Nâng cấp
 
+Bản D04 thêm migration `20261224160800_ConfirmStocktakeLocations` sau `AddStockMovements`. Dừng cả giao diện và API cũ, sao lưu rồi triển khai đồng bộ migration, backend và frontend. Sau nâng cấp, kiểm tra `pending_stocktakes_to_recount` trong kết quả M7. Quản lý trả bổ sung các biên bản cũ thiếu xác nhận để thủ kho mở vòng đếm mới. Xem [quy tắc kiểm kê và các mục cần xác nhận trước vận hành](docs/d04-d06.md).
+
 Chạy các bước dưới đây trong Bash với `set -e` để dừng khi có lỗi. Dừng ghi trước khi sao lưu. Migration `AddStockMovements` chốt số mở sổ từ tồn hiện có, nên bản backend cũ không được chạy sau thời điểm đó.
 
 ```bash
