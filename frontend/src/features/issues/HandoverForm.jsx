@@ -1,3 +1,4 @@
+import PrintIssue from './PrintIssue.jsx'
 import { useState } from 'react'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
@@ -33,6 +34,7 @@ export default function HandoverForm({ issue, busy, error, errors, onBack, onSub
   return <form className="document-page" onSubmit={handleSubmit}>
     <PageHeader title="Xác nhận bàn giao" note={'BM03 · ' + issue.code}>
       <button type="button" className="btn btn-secondary" onClick={onBack}><Icon name="back" size={18} />Quay lại</button>
+      <PrintIssue issue={issue}/>
       <button type="submit" className="btn btn-primary" disabled={!ready}><Icon name="save" size={18} />{busy ? 'Đang xử lý…' : 'Xác nhận hoàn tất'}</button>
     </PageHeader>
 

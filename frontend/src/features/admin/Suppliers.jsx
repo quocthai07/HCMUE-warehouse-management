@@ -15,15 +15,16 @@ function receiptStats(receipts) {
   const stats = {}
   for (const receipt of receipts) {
     if (receipt.supplierId == null) continue
-    const row = stats[receipt.supplierId] ??= { receipts: 0, last: '' }
+    const row = stats[receipt.supplierId] ??= { receipts: 0, last: '', history: [] }
     row.receipts += 1
+    row.history.push(receipt)
     if (receipt.createdAt > row.last) row.last = receipt.createdAt
   }
   return stats
 }
 
 // Quản lý kho · 05 · Nhà cung cấp: danh sách bên trái, thông tin đối tác bên phải.
-export default function Suppliers() {
+export default function Suppliers({ navigate }) {
   const print = usePrintPreview()
   const [suppliers, setSuppliers] = useState(null)
   const [stats, setStats] = useState({})
@@ -85,6 +86,16 @@ export default function Suppliers() {
             onCancel={creating ? () => setCreating(false) : null} onSaved={saved} onError={message => { setNotice(''); setError(message) }} />
         : suppliers && <section className="panel"><h2>Thông tin đối tác</h2><p className="empty-state">Chọn một nhà cung cấp để xem thông tin.</p></section>}
     </div>
+    {supplier && stats[supplier.id] && <section className="panel">
+      <h2>Phiếu nhập liên quan · {supplier.name}</h2>
+      <div className="table-scroll"><table className="data-table">
+        <thead><tr><th>Mã phiếu</th><th>Tên trên phiếu</th><th>Chứng từ giao</th><th>Ngày giao</th></tr></thead>
+        <tbody>{stats[supplier.id].history.map(row => <tr key={row.id}>
+          <td><button className="table-link" onClick={() => navigate('receipts',String(row.id))}>{row.code}</button></td>
+          <td>{row.supplierName}</td><td>{row.deliveryNote}</td><td>{row.deliveredOn?.split('-').reverse().join('/') || '—'}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </section>}
   </div>
 }
 

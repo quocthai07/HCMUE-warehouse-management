@@ -14,8 +14,8 @@ export default function ItemStatusDialog({ item, onClose, onSaved }) {
     if (!reason.trim()) { setError('Vui lòng nhập lý do.'); return }
     setBusy(true)
     try {
-      await (deactivating ? deactivateItem : reactivateItem)(item.sku, reason.trim())
-      onSaved(deactivating)
+      const saved = await (deactivating ? deactivateItem : reactivateItem)(item.sku, reason.trim())
+      onSaved(deactivating, saved, reason.trim())
     } catch (err) {
       setError(err.message)
       setBusy(false)

@@ -1,3 +1,4 @@
+import { PrintRequest } from '../print/Forms.jsx'
 import { useEffect, useState } from 'react'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
@@ -85,6 +86,7 @@ export function RequesterDetail({ request, onBack, onCreate, onResubmitted, onRe
   return <div className="document-page">
     <PageHeader title="Chi tiết đề nghị" note={'BM02 · ' + request.code}>
       <button className="btn btn-secondary" onClick={onBack}><Icon name="back" size={18} />Quay lại</button>
+      <PrintRequest doc={request}/>
       {needsInfo && <button className="btn btn-primary" onClick={() => setEditing(true)}>Sửa và gửi lại</button>}
     </PageHeader>
     {needsInfo && request.rejectionReason && (

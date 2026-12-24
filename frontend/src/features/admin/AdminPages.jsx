@@ -15,9 +15,10 @@ const STAFF = {
 }
 const MATRIX = {
   MANAGER: { ...STAFF, 'Danh mục quà': [1, 1, 1, 1], 'Đề nghị cấp quà': REVIEW, 'Nhập hàng': REVIEW, 'Xuất hàng': REVIEW,
+    'Kiểm kê': REVIEW, 'Hàng chờ duyệt': VIEW, 'Báo cáo nhập – xuất – tồn': VIEW,
     'Quản trị người dùng': WRITE, 'Nhật ký': VIEW, 'Cấp quyền': VIEW },
-  CLERK: { ...STAFF, 'Danh mục quà': WRITE, 'Đề nghị cấp quà': VIEW, 'Nhập hàng': WRITE, 'Xuất hàng': WRITE },
-  REQUESTER: { 'Tra cứu tồn kho': VIEW, 'Đề nghị cấp quà': [1, 1, 0, 0] },
+  CLERK: { ...STAFF, 'Danh mục quà': WRITE, 'Kiểm kê': WRITE, 'Đề nghị cấp quà': WRITE, 'Nhập hàng': WRITE, 'Xuất hàng': WRITE },
+  REQUESTER: { 'Tra cứu tồn kho': VIEW, 'Đề nghị cấp quà': WRITE },
 }
 const groupIcons = { MANAGER: 'shield', CLERK: 'warehouse', REQUESTER: 'user' }
 

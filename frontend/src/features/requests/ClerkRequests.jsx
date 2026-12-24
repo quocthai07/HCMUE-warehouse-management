@@ -1,3 +1,4 @@
+import { PrintRequest } from '../print/Forms.jsx'
 import { useState } from 'react'
 import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
@@ -87,6 +88,7 @@ function RequestInfo({ request, disabled = false, onCreateIssue, onOpenIssue, on
     </div>
     <p className="muted">{request.lines.length} dòng hàng · {units} sản phẩm {held}</p>
     <div className="request-info-actions">
+      <PrintRequest doc={request}/>
       {request.status === 'NEEDS_INFO' && <button type="button" className="btn btn-primary" disabled={disabled} onClick={onEdit}>Sửa và gửi lại</button>}
       {request.status === 'APPROVED' && request.issueId == null && <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => onCreateIssue(request)}>
         <Icon name="upload" size={18} />Lập phiếu xuất</button>}

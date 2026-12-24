@@ -1,3 +1,4 @@
+import { PrintItem } from '../print/Forms.jsx'
 import { DOCUMENTS } from '../../alerts.js'
 import { useEffect, useState } from 'react'
 import Modal from '../../Modal.jsx'
@@ -16,8 +17,8 @@ const options = labels => <>
 </>
 
 // Nhật ký quản trị: chỉ đọc, chỉ dành cho quản lý kho.
-export default function AuditLog({ navigate }) {
-  const [view, setView] = useState({ filters: blank, page: 1 })
+export default function AuditLog({ navigate, sku }) {
+  const [view, setView] = useState({ filters: sku ? { ...blank, entityKey: sku, entityType: 'ITEM' } : blank, page: 1 })
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [opened, setOpened] = useState(null)
@@ -41,9 +42,9 @@ export default function AuditLog({ navigate }) {
     <PageHeader title="Nhật ký" note="Các thao tác đã ghi nhận trên phiếu, mặt hàng và tài khoản" />
     <section className="panel">
       <h2>Bộ lọc</h2>
-      <form className="form-grid" onSubmit={applyFilters} onReset={() => setView({ filters: blank, page: 1 })}>
-        <label className="field">Loại<select name="entityType">{options(ENTITY_LABELS)}</select></label>
-        <label className="field">Mã phiếu, SKU hoặc mã số tài khoản<input type="search" name="entityKey" maxLength={64} placeholder="Ví dụ: PX-0001" /></label>
+      <form className="form-grid" onSubmit={applyFilters} onReset={() => sku ? navigate('audit') : setView({ filters: blank, page: 1 })}>
+        <label className="field">Loại<select name="entityType" defaultValue={sku ? 'ITEM' : ''}>{options(ENTITY_LABELS)}</select></label>
+        <label className="field">Mã phiếu, SKU hoặc mã số tài khoản<input type="search" name="entityKey" defaultValue={sku} maxLength={64} placeholder="Ví dụ: PX-0001" /></label>
         <label className="field">Thao tác<select name="action">{options(ACTION_LABELS)}</select></label>
         <label className="field">Từ ngày<input type="date" name="from" /></label>
         <label className="field">Đến ngày<input type="date" name="to" /></label>
@@ -76,7 +77,7 @@ export default function AuditLog({ navigate }) {
           <td>{ACTION_LABELS[entry.action] ?? entry.action}</td>
           <td>{entry.oldStatus && entry.oldStatus !== entry.newStatus ? `${status(entry.oldStatus)} → ${status(entry.newStatus)}` : status(entry.newStatus)}</td>
           <td>{entry.reason ?? '—'}</td>
-          <td>{entry.before || entry.after
+          <td>{entry.entityType === 'ITEM' && <PrintItem entry={entry}/>}{entry.before || entry.after
             ? <button type="button" className="table-link" aria-label={`Xem trước và sau của ${entityCode(entry.entityType, entry.entityKey)}`} onClick={() => setOpened(entry)}>Trước / sau</button>
             : '—'}</td>
         </tr>)}</tbody>

@@ -3,6 +3,7 @@ import { request } from './api.js'
 const STAFF = ['CLERK', 'MANAGER']
 
 export const DOCUMENTS = {
+  STOCKTAKE: { page: 'stocktake', prefix: 'KK', label: 'Kiểm kê' },
   STOCK_REQUEST: { page: 'requests', prefix: 'DX', label: 'Đề nghị' },
   STOCK_ISSUE: { page: 'issues', prefix: 'PX', label: 'Phiếu xuất' },
   STOCK_RECEIPT: { page: 'receipts', prefix: 'PN', label: 'Phiếu nhập' },
@@ -10,6 +11,7 @@ export const DOCUMENTS = {
 export const documentCode = (type, id) => `${DOCUMENTS[type].prefix}-${String(id).padStart(4, '0')}`
 
 const EVENTS = {
+  SUBMIT: 'đã gửi kết quả', RECOUNT: 'đã mở vòng đếm lại',
   RECONCILE: 'đã được đối soát', CREATE: 'vừa được lập', APPROVE: 'đã được duyệt', REJECT: 'bị từ chối', REQUEST_INFO: 'cần bổ sung', RESUBMIT: 'đã được gửi lại', COMPLETE: 'đã hoàn tất',
 }
 

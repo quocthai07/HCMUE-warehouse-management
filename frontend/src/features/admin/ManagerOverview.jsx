@@ -1,3 +1,5 @@
+import { useRead } from '../shared/useRead.js'
+import { listApprovals } from '../reports/reportApi.js'
 import { useEffect, useState } from 'react'
 import { readInventory } from '../../api.js'
 import Icon from '../../Icon.jsx'
@@ -30,6 +32,7 @@ function art(name) {
 export default function ManagerOverview({ navigate, revision }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
+  const pending = useRead(revision, signal => listApprovals({ page: 1, pageSize: 1 }, signal))
   const [now] = useState(() => new Date())
 
   useEffect(() => {
@@ -76,6 +79,7 @@ export default function ManagerOverview({ navigate, revision }) {
     <header className="page-header">
       <div><h1>Tổng quan</h1><p><Icon name="calendar" size={17} /><span>{longDate.format(now)}</span></p></div>
       <div className="page-actions">
+        <button className="btn btn-secondary" onClick={() => navigate('approvals')}><Icon name="approve" size={19}/>Hàng chờ xét duyệt{pending.data && ' (' + pending.data.total + ')'}</button>
         <button className="btn btn-secondary" onClick={() => navigate('issues', 'new')}><Icon name="outbound" size={19} />Dự tính xuất</button>
         <button className="btn btn-primary" onClick={() => navigate('receipts', 'new')}><Icon name="plus" size={19} />Dự tính nhập</button>
       </div>
