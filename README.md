@@ -112,6 +112,8 @@ dotnet build tests/Reservations -c Release
 python tests/verify-demo.py
 ```
 
+Bộ mặc định chạy 11 nhóm kiểm thử. Để đo T47 riêng, chạy `python3 tests/verify-demo.py load` (Windows dùng `python`). Cần khoảng 6 phút cộng thời gian dựng CSDL thử. Không chạy `tests/load-fixture.sql` trên kho đang sử dụng. Xem [kịch bản, kết quả đo và giới hạn](docs/son-w5-w6.md).
+
 Khi ghép FR04, service của BM02 mở giao dịch `ReadCommitted`, khóa và đọc lại phiếu `PENDING`, kiểm tra người duyệt, rồi truyền đủ các dòng vào `StockService.ReserveAsync`. Lưu quyết định duyệt và commit trong cùng giao dịch. `LockItemsAsync` trả bản đọc mới dưới khóa SKU. Khi giữ chỗ hoặc bàn giao, dùng `ReserveAsync` hoặc `IssueReservedAsync` để cập nhật tồn trong giao dịch của phiếu.
 
 Mọi thay đổi tồn đi qua `StockService.MoveAsync`. Hàm này cập nhật số dư, tăng `stock_version` và ghi `stock_movements` từ sự kiện `AuditEvent` của phiếu. BM05 khi duyệt gọi `MoveAsync(audit, StockMovementKind.Adjustment, …)` với số cộng thêm = tồn sau − tồn trước. Không cập nhật `items.on_hand` hoặc `items.reserved` bằng câu lệnh khác, vì sổ sẽ lệch.
@@ -123,6 +125,8 @@ Lệnh tạo BM02–BM05 cần `clientRequestId` (UUID mới cho mỗi lần l�
 ## Vận hành thật bằng Docker
 
 Các lệnh chạy từ gốc dự án bằng Bash. Trong `.env` đặt `ASPNETCORE_ENVIRONMENT=Production`, `POSTGRES_PASSWORD`, `JWT_SIGNING_KEY_BASE64`, `APP_DB_USER=warehouse_app` và `APP_DB_PASSWORD`. Để trống `DEMO_PASSWORD`. Đặt máy chủ sau một reverse proxy có TLS và cấu hình `real_ip` trong `frontend/nginx.conf` theo địa chỉ proxy đó, nếu không mọi người dùng chung một giới hạn đăng nhập (30 lần mỗi phút cho một địa chỉ).
+
+Trước khi mở ghi sau mỗi lần cài, nâng cấp hoặc phục hồi, chạy [kiểm tra M7](database/verify-release.sql) với tài khoản migration trên đúng CSDL đích. Dừng quy trình nếu lệnh trả lỗi hoặc số liệu khác biên bản. Đối chiếu riêng các phiếu lịch sử thiếu thông tin giao hàng.
 
 ### Cài mới
 
@@ -142,31 +146,32 @@ export Bootstrap__Username Bootstrap__FullName Bootstrap__Password
 docker compose run --rm -e Bootstrap__Username -e Bootstrap__FullName -e Bootstrap__Password backend --bootstrap-manager
 unset Bootstrap__Password APP_DB_PASSWORD
 
-docker compose up -d
+docker compose exec -T postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < database/verify-release.sql && docker compose up -d
 ```
 
 ### Nâng cấp
 
-Dừng ghi trước khi sao lưu. Migration `AddStockMovements` chốt số mở sổ từ tồn hiện có, nên bản backend cũ không được chạy sau thời điểm đó.
+Chạy các bước dưới đây trong Bash với `set -e` để dừng khi có lỗi. Dừng ghi trước khi sao lưu. Migration `AddStockMovements` chốt số mở sổ từ tồn hiện có, nên bản backend cũ không được chạy sau thời điểm đó.
 
 ```bash
 docker compose stop frontend backend
 umask 077; mkdir -p "$HOME/hcmue-backups"
 backup="$HOME/hcmue-backups/warehouse-$(date -u +%Y%m%dT%H%M%SZ).dump"
 docker compose exec -T postgres sh -c 'pg_dump -Fc --no-owner -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$backup"
+docker compose exec -T postgres pg_restore --list < "$backup" > "$backup.list"
 sha256sum "$backup" > "$backup.sha256"
 
 docker compose build
 docker compose run --rm migrate
 # Chạy lại lệnh database/app-role.sql ở trên để cấp quyền cho bảng mới.
-docker compose up -d
+docker compose exec -T postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < database/verify-release.sql && docker compose up -d
 ```
 
 Nếu migration báo số giữ chỗ không khớp BM02 đã duyệt, CSDL giữ nguyên ở bước trước đó. Đối chiếu các SKU được nêu tên rồi chạy lại, không tự sửa `items.reserved`.
 
 ### Khôi phục
 
-Luôn khôi phục vào CSDL có tên mới, không ghi đè CSDL đang dùng.
+Các lệnh sau dành cho bản sao có cùng phiên bản lược đồ. Với bản cũ, xem [quy trình quay lui](docs/son-w5-w6.md#quay-lui-và-phục-hồi). Luôn khôi phục vào CSDL có tên mới, không ghi đè CSDL đang dùng.
 
 ```bash
 docker compose stop frontend backend
@@ -180,31 +185,10 @@ Trong `.env` đổi `POSTGRES_DB=warehouse_restore` và tạo `JWT_SIGNING_KEY_B
 ```bash
 docker compose up -d --wait postgres
 # Chạy lại lệnh database/app-role.sql ở phần Cài mới.
-docker compose up -d
+docker compose exec -T postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < database/verify-release.sql && docker compose up -d
 ```
 
-Sổ khớp khi câu sau không trả dòng nào:
-
-```bash
-docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-SELECT i.sku, i.on_hand, i.reserved, sum(m.quantity_delta) AS so_ton, sum(m.reserved_delta) AS so_giu
-FROM items i LEFT JOIN stock_movements m USING (sku) GROUP BY i.sku
-HAVING i.on_hand <> coalesce(sum(m.quantity_delta), 0) OR i.reserved <> coalesce(sum(m.reserved_delta), 0);
-SQL
-```
-
-### Kết quả chạy phần việc của Sơn
-
-Bản backend đã kiểm tra tại commit `ae8b1ff` trên nhánh `feature/auth-inventory`, với .NET SDK 10.0.116 và PostgreSQL 18.7. Các ID dưới đây thuộc CSDL thử tạm của mỗi ca.
-
-| Buổi | Kết quả |
-| --- | --- |
-| B1-1 | Migration tạo đủ chín bảng nghiệp vụ. Ba tài khoản gọi được `/auth/me`. Tài khoản khóa nhận 401. Seed `clean` có 10 ly, 5 sổ và giữ 0. |
-| B2-1 | Trong ca hai giao dịch duyệt qua `StockService`, A giữ 7 ly. B vẫn `PENDING`, lưu khả dụng lúc lập là 10, khi duyệt chỉ còn 3 và giữ 0 sổ. |
-| B3-1 | Hai lần gán hồ sơ cạnh tranh chỉ thành công một lần. Đăng xuất thu hồi cả hai token của tài khoản. Với fixture `DX-0001` / `PX-0001`, giao 7 ly và gửi lại vẫn còn 3. Phiếu riêng 1 ly + 1 sổ rollback toàn bộ khi dòng thứ hai lỗi. |
-| B4-1 | Build backend Release và frontend thành công. Đã chạy migration lên, xuống rồi lên trên CSDL rỗng, khôi phục bản sao đầu kỳ sang CSDL khác và đăng nhập, đọc tồn sau phục hồi. |
-
-Nghiệm thu xuyên giao diện còn chờ API tạo, duyệt, từ chối BM02 của Thái và phần ghép giao diện của Long. Các ô WBS dành cho lần chạy xác nhận của thành viên khác.
+Sau khi khởi động, thử đăng nhập, kiểm tra tồn và đối chiếu báo cáo theo [hướng dẫn bàn giao W5-S và W6-S](docs/son-w5-w6.md) trước khi mở lại cho người dùng.
 
 ## Nhóm tác giả: WinNux
 
