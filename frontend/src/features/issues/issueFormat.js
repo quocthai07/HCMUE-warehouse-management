@@ -15,14 +15,23 @@ export function formatTime(iso) {
   return iso.length === 10 ? date.toLocaleDateString('vi-VN', { timeZone: TIME_ZONE })
     : date.toLocaleString('vi-VN', { timeZone: TIME_ZONE })
 }
-export const vietnamNowInput = () => new Date().toLocaleString('sv-SE', { timeZone: TIME_ZONE }).replace(' ', 'T')
+
+// Giữ đúng thời điểm mở biểu mẫu, kể cả phần mili giây sau khi duyệt BM03.
+export function initialDeparture(now = new Date()) {
+  const input = now.toLocaleString('sv-SE', { timeZone: TIME_ZONE }).replace(' ', 'T')
+  return { input, iso: now.toISOString() }
+}
+
 export const toVietnamIso = value => (value.length === 16 ? value + ':00' : value) + '+07:00'
 
-/** Ô nhập chỉ có phút: rời kho cùng phút với lúc duyệt thì gửi đúng giờ duyệt, để không sớm hơn vài giây. */
+// datetime-local có thể lược bỏ giây bằng 00. Chỉ bù phần thời gian ô nhập không biểu diễn.
 export function leftAtIso(value, approvedAt) {
   const iso = toVietnamIso(value)
-  const early = new Date(approvedAt) - new Date(iso)
-  return early > 0 && early < 60000 ? approvedAt : iso
+  const precision = value.length === 16 ? 60000 : 1000
+  const approved = Date.parse(approvedAt)
+  const entered = Date.parse(iso)
+  return Math.floor(entered / precision) === Math.floor(approved / precision)
+    ? approvedAt : iso
 }
 
 export function documentId(value, prefix) {

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyAction, createInitialState, reportRows } from '../src/warehouse.js'
 import { createIssue, approveIssue, completeIssue, getIssue } from '../src/features/issues/issueApi.js'
-import { documentId, lineErrors, issueRole, leftAtIso, toVietnamIso } from '../src/features/issues/issueFormat.js'
+import { documentId, initialDeparture, lineErrors, issueRole, leftAtIso, toVietnamIso } from '../src/features/issues/issueFormat.js'
 
 const create = {
   kind: 'createDocument',
@@ -52,6 +52,23 @@ test('Duyệt chưa trừ tồn, bàn giao đủ có ký nhận trừ tồn mộ
     assert.equal(after.reserved, before.reserved - qty)
     assert.equal(reportRows(done, { sku })[0].closing, after.onHand)
   }
+})
+
+test('Giờ rời kho mặc định giữ đúng thời điểm mở phiếu, kể cả khi đổi ngày ở Việt Nam', () => {
+  const now = new Date('2026-12-22T17:00:42.567Z')
+  const departure = initialDeparture(now)
+  assert.equal(departure.input, '2026-12-23T00:00:42')
+  assert.equal(departure.iso, now.toISOString())
+})
+
+test('Khi nhập giây, chỉ bù phần nhỏ hơn một giây của mốc duyệt', () => {
+  const approvedAt = '2026-12-22T17:00:30.123456Z'
+  assert.equal(leftAtIso('2026-12-23T00:00:30', approvedAt), approvedAt)
+  const subMillisecond = '2026-12-22T17:00:30.000456Z'
+  assert.equal(leftAtIso('2026-12-23T00:00:30', subMillisecond), subMillisecond)
+  assert.equal(leftAtIso('2026-12-23T00:00:31', approvedAt), '2026-12-23T00:00:31+07:00')
+  assert.equal(leftAtIso('2026-12-23T00:00:29', approvedAt), '2026-12-23T00:00:29+07:00')
+  assert.equal(leftAtIso('2026-12-22T23:59:59', approvedAt), '2026-12-22T23:59:59+07:00')
 })
 
 test('Rời kho cùng phút với lúc duyệt không bị tính là sớm hơn', () => {

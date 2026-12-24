@@ -48,6 +48,25 @@ async function openQueue(page, doc) {
   await see(page, 'Trở về hàng chờ')
 }
 
+async function checkReadyAlert(page, request) {
+  // Người yêu cầu mở BM02 từ chuông, kể cả sau khi tải lại lịch sử. BM03 chỉ dành cho nhân viên kho.
+  await route(page, 'inventory')
+  const bell = page.locator('button.bell')
+  const ready = page.getByRole('tabpanel').getByRole('button', { name: /sẵn sàng bàn giao/ })
+  await bell.click()
+  await ready.click()
+  await page.waitForURL('**/#requests/' + request.id)
+  await see(page, request.code)
+  await page.reload()
+  await bell.click()
+  await page.getByRole('tab', { name: /Lịch sử thông báo/ }).click()
+  assert.match(await ready.innerText(), /Đã đọc/)
+  await ready.click()
+  await page.locator('dialog').waitFor({ state: 'hidden' })
+  await page.waitForURL('**/#requests/' + request.id)
+  await see(page, request.code)
+}
+
 async function print(page, code) {
   // Sao chép phần in ngay khi trình duyệt nhận lệnh, để lưu PDF sau khi React đóng bản xem trước.
   await page.evaluate(() => {
@@ -91,6 +110,10 @@ async function run() {
       await see(page,'LY-SU')
       const row = page.locator('tbody tr').filter({ hasText: 'LY-SU' })
       assert.deepEqual((await row.locator('td').allTextContents()).slice(4,7), ['10','0','10'])
+      const campus = await page.locator('.sidebar .campus').boundingBox()
+      const logout = await page.locator('.sidebar-foot button').boundingBox()
+      assert.ok(campus && logout && campus.height > 0 && campus.y + campus.height <= logout.y + 1)
+      assert.ok(logout.y + logout.height <= page.viewportSize().height)
       await shot(page,label)
     }
     await r.locator('input[name=search]').fill('khong-co-ma-nay')
@@ -115,11 +138,17 @@ async function run() {
     await openQueue(m,issue)
     await m.locator('main input[type=checkbox]').check()
     await write(m,'Duyệt phiếu xuất','/approve')
+    await checkReadyAlert(r, req)
     await route(c,'issues/' + issue.id)
     await c.reload()
     await fill(c,'Tình trạng hàng khi giao','Đủ 7 ly, nguyên vẹn')
     for (const box of await c.locator('main input[type=checkbox]').all()) await box.check()
-    await write(c,'Xác nhận hoàn tất','/complete')
+    const departure = c.getByLabel('Thời điểm rời kho *', { exact: true })
+    assert.equal(await departure.getAttribute('step'), '1')
+    const input = await departure.inputValue()
+    const handedOver = await write(c,'Xác nhận hoàn tất','/complete')
+    const local = new Date(handedOver.leftAt).toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).replace(' ', 'T')
+    assert.equal(local, input.length === 16 ? input + ':00' : input)
     await stock(c,[3,0,3])
     for (const page of [m,c,r]) {
       await route(page,'inventory/sku-LY-SU')
