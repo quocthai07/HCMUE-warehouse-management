@@ -289,16 +289,18 @@ public class ReportService(WarehouseDbContext db)
 
     async Task<DateOnly> ReadOpeningDateVietnamAsync(CancellationToken ct)
     {
-        var earliestOpening = await db.Set<StockMovement>().AsNoTracking()
-            .Where(m => m.Kind == StockMovementKind.Opening)
-            .OrderBy(m => m.PostedAt)
-            .Select(m => (DateTimeOffset?)m.PostedAt)
-            .FirstOrDefaultAsync(ct);
+        // M6 và bootstrap đều ghi đúng một sự kiện mở sổ. Kho rỗng chưa có dòng biến động theo SKU.
+        var openings = await db.Set<AuditEvent>()
+            .Where(e => e.EntityType == "OPENING" && e.EntityKey == "1" && e.Action == StockMovementKind.Opening)
+            .OrderBy(e => e.OccurredAt)
+            .Select(e => e.OccurredAt)
+            .Take(2)
+            .ToListAsync(ct);
 
-        if (earliestOpening is not { } openedAt)
-            throw Conflict(ErrorCodes.InvalidState, "Hệ thống chưa có số mở sổ tồn kho để lập báo cáo.");
+        if (openings.Count != 1)
+            throw Conflict(ErrorCodes.InvalidState, "Cần có đúng một mốc mở sổ để lập báo cáo tồn kho.");
 
-        return DateVietnam(openedAt);
+        return DateVietnam(openings[0]);
     }
 
     internal static List<StockReportMovementDto> FilterPeriodMovements(
