@@ -14,4 +14,5 @@ public static class ErrorCodes
     public const string VersionConflict = "VERSION_CONFLICT";
     public const string StocktakeStale = "STOCKTAKE_STALE";
     public const string BelowReserved = "BELOW_RESERVED";
+    public const string ReportChanged = "REPORT_CHANGED";
 }
