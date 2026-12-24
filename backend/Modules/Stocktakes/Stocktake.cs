@@ -32,6 +32,61 @@ public class Stocktake : IDocument
     public long Version { get; set; } = 1;
     public Guid? ClientRequestId { get; set; }
     public List<StocktakeLine> Lines { get; set; } = [];
+
+    public void SubmitClosed(string? proposedAction)
+    {
+        ProposedAction = proposedAction;
+        Status = StocktakeStatus.Closed;
+        Version++;
+    }
+
+    public void SubmitPending(string? proposedAction)
+    {
+        ProposedAction = proposedAction;
+        Status = StocktakeStatus.Pending;
+        Version++;
+    }
+
+    public void Recount(DateTimeOffset countedAt)
+    {
+        RoundNumber++;
+        CountedAt = countedAt;
+        ProposedAction = null;
+        Status = StocktakeStatus.Counting;
+        ReviewedById = null;
+        ReviewedAt = null;
+        RejectionReason = null;
+        Version++;
+    }
+
+    public void Approve(long actorId, DateTimeOffset now)
+    {
+        Status = StocktakeStatus.Approved;
+        ReviewedById = actorId;
+        ReviewedAt = now;
+        AppliedById = actorId;
+        AppliedAt = now;
+        RejectionReason = null;
+        Version++;
+    }
+
+    public void Reject(long actorId, string reason, DateTimeOffset now)
+    {
+        Status = StocktakeStatus.Rejected;
+        ReviewedById = actorId;
+        ReviewedAt = now;
+        RejectionReason = reason;
+        Version++;
+    }
+
+    public void RequestInfo(long actorId, string reason, DateTimeOffset now)
+    {
+        Status = StocktakeStatus.NeedsInfo;
+        ReviewedById = actorId;
+        ReviewedAt = now;
+        RejectionReason = reason;
+        Version++;
+    }
 }
 
 public class StocktakeLine

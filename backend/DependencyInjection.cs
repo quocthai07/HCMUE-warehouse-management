@@ -4,6 +4,7 @@ using WarehouseManagement.Modules.Inventory;
 using WarehouseManagement.Modules.StockIssues;
 using WarehouseManagement.Modules.StockReceipts;
 using WarehouseManagement.Modules.StockRequests;
+using WarehouseManagement.Modules.Stocktakes;
 
 namespace WarehouseManagement;
 
@@ -21,6 +22,7 @@ public static class DependencyInjection
             services.AddScoped<ItemService>();
             services.AddScoped<StockReceiptService>();
             services.AddScoped<SupplierService>();
+            services.AddScoped<StocktakeService>();
 
             return services;
         }

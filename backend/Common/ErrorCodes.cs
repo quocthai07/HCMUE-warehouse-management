@@ -12,4 +12,6 @@ public static class ErrorCodes
     public const string RequestKeyReused = "REQUEST_KEY_REUSED";
     public const string PreconditionRequired = "PRECONDITION_REQUIRED";
     public const string VersionConflict = "VERSION_CONFLICT";
+    public const string StocktakeStale = "STOCKTAKE_STALE";
+    public const string BelowReserved = "BELOW_RESERVED";
 }
