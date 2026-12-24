@@ -6,6 +6,7 @@ using WarehouseManagement.Data;
 using WarehouseManagement.Modules.Auth;
 using WarehouseManagement.Modules.Inventory;
 using WarehouseManagement.Modules.Notifications;
+using WarehouseManagement.Modules.Reports;
 using WarehouseManagement.Modules.StockIssues;
 using WarehouseManagement.Modules.StockReceipts;
 using WarehouseManagement.Modules.StockRequests;
@@ -71,6 +72,7 @@ api.MapRequestEndpoints();
 api.MapIssueEndpoints();
 api.MapReceiptEndpoints();
 api.MapStocktakeEndpoints();
+api.MapReportEndpoints();
 api.MapAuditEndpoints();
 api.MapNotificationEndpoints();
 
