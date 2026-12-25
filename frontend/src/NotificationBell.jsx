@@ -124,9 +124,9 @@ export default function NotificationBell({ user, open, onOpen, onClose, navigate
   const unreadCount = unreadAlerts.length
   return <>
     <button type="button" className="icon-button bell" aria-haspopup="dialog" aria-expanded={open}
-      aria-label={unreadCount ? `Thông báo (${unreadCount} chưa đọc)` : 'Thông báo'} onClick={onOpen}>
+      aria-label={unreadCount ? `Thông báo (${unreadCount} chưa đọc)` : 'Thông báo'}
+      title={unreadCount ? `${unreadCount} thông báo chưa đọc` : 'Thông báo'} onClick={onOpen}>
       {unreadCount ? <img alt="" src="/warehouse/material/bell.svg" /> : <Icon name="bell" size={22} />}
-      {unreadCount > 0 && <span className="bell-badge" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>}
     </button>
     {open && <AlertsModal loading={alerts.loading} error={alerts.error} warning={alerts.warning}
       unreadAlerts={unreadAlerts} readHistory={readHistory}
@@ -155,7 +155,11 @@ function AlertsModal({ loading, error, warning, unreadAlerts, readHistory, onMar
   const showingHistory = tab === 'history'
   const list = showingHistory ? readHistory : unreadAlerts
 
-  return <Modal title="Thông báo" className="account-dialog" onClose={onClose}>
+  const markRead = !showingHistory && unreadAlerts.length > 0 && (
+    <button type="button" className="alerts-mark-read" onClick={onMarkAllRead}>Đánh dấu tất cả đã đọc</button>
+  )
+
+  return <Modal title="Thông báo" className="alerts-dialog" headerAction={markRead} onClose={onClose}>
     <div className="alerts-tabs" role="tablist" aria-label="Phân loại thông báo">
       <button
         type="button"
@@ -178,12 +182,6 @@ function AlertsModal({ loading, error, warning, unreadAlerts, readHistory, onMar
         {readHistory.length > 0 && <span className="alerts-tab-count muted-count">{readHistory.length}</span>}
       </button>
     </div>
-
-    {!showingHistory && unreadAlerts.length > 0 && <div className="alerts-toolbar">
-      <button type="button" className="btn btn-secondary alerts-mark-read" onClick={onMarkAllRead}>
-        Đánh dấu tất cả đã đọc
-      </button>
-    </div>}
 
     {error && <p className="error-banner" role="alert">{error}</p>}
     {!error && warning && <p className="alerts-warning" role="status">{warning}</p>}

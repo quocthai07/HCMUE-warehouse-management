@@ -132,14 +132,14 @@ function UserForm({ user, onCancel, onSaved, onToggle, onPermissions }) {
       <span className={'badge ' + (user.isActive ? 'ok' : 'rejected')}>{user.isActive ? 'Hoạt động' : 'Đã khóa'}</span>
     </div>}
     <fieldset className="unstyled form-grid two" disabled={busy}>
-      <label className="field">Họ và tên *<input {...field('fullName')} maxLength={120} required /></label>
+      <label className="field account-wide">Họ và tên *<input {...field('fullName')} maxLength={120} required /></label>
       <label className="field">Tên đăng nhập *<input {...field('username')} maxLength={50} autoComplete="off" required /></label>
       <label className="field">Nhóm người dùng *<select {...field('role')}>
         {Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
       <label className="field">Bộ phận *<input {...field('department')} maxLength={120} required /></label>
       <label className="field">Điện thoại<input type="tel" {...field('phone')} maxLength={20} /></label>
-      {creating && <label className="field">Mật khẩu ban đầu *<input type="password" {...field('initialPassword')} maxLength={128} autoComplete="new-password" placeholder="Từ 8 đến 128 ký tự" required /></label>}
+      {creating && <label className="field account-wide">Mật khẩu ban đầu *<input type="password" {...field('initialPassword')} maxLength={128} autoComplete="new-password" placeholder="Từ 8 đến 128 ký tự" required /></label>}
       {draft.role === 'CLERK' && <>
         <label className="field">Khu vực *<input {...field('area')} maxLength={120} required /></label>
         <label className="field">Ca làm việc *<input {...field('shift')} maxLength={50} required /></label>
@@ -160,7 +160,7 @@ function UserForm({ user, onCancel, onSaved, onToggle, onPermissions }) {
       <button className="btn btn-primary" disabled={busy}><Icon name="check" size={18} />{busy ? 'Đang lưu…' : creating ? 'Tạo tài khoản' : 'Lưu hồ sơ'}</button>
     </div>
   </form>
-  return creating ? <Modal title="Thêm người dùng" className="account-dialog" busy={busy} onClose={onCancel}>{form}</Modal> : form
+  return creating ? <Modal title="Thêm người dùng" className="account-dialog create-user-dialog" busy={busy} onClose={onCancel}>{form}</Modal> : form
 }
 
 function UserStatusDialog({ user, self, onClose, onSaved }) {

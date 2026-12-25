@@ -69,10 +69,21 @@
 .stocktake-page { max-width: 1120px; margin-inline: auto; }
 .stocktake-page .page-header { align-items: center; min-height: 72px; margin-bottom: 2px; }
 .stocktake-page .page-header h1, .stocktake-page .panel h2 { letter-spacing: normal; }
-.stocktake-page .panel .wh-title { font-size: 1.125rem; }
+.stocktake-page .panel h2 { font-size: 1.125rem; }
+.stocktake-page .panel h2:not(.wh-title)::before { background: url('/warehouse/material/file.svg') center no-repeat; mask: none; }
+.stocktake-page .wh-list { grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); }
+.stocktake-page .wh-list dt { font-size: .875rem; font-weight: 600; color: #31405d; }
+.stocktake-page .wh-list dd { font-size: .9375rem; }
+.stocktake-page .panel:has(.wh-count) .table-scroll { margin-top: 12px; }
 .stocktake-page .wh-table { font-size: .875rem; }
 .stocktake-page .wh-table th { font-size: .8125rem; background: #f6f8fb; }
 .stocktake-page .wh-count input[inputmode="numeric"] { text-align: center; }
+@media (min-width: 1151px) {
+  .stocktake-page .wh-count :is(th,td) { padding: 10px 8px; }
+  .stocktake-page .wh-count :is(th,td):first-child { padding-left: 14px; }
+  .stocktake-page .wh-count :is(th,td):nth-child(-n+2) { min-width: 88px; }
+  .stocktake-page .wh-count :is(th,td):last-child { min-width: 170px; }
+}
 
 @media (max-width: 760px) {
   .stocktake-page .wh-records, .inventory-page .wh-records, .wh-records :is(tbody,tr) {
