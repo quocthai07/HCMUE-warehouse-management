@@ -196,7 +196,7 @@ public class StockRequestService(WarehouseDbContext db, StockService stock)
         return (await ToDtosAsync([request], ct))[0];
     }
 
-    async Task<List<StockRequestLine>> LockAndBuildLinesAsync(List<CreateStockRequestLineDto?>? rawLines, CancellationToken ct)
+    internal async Task<List<StockRequestLine>> LockAndBuildLinesAsync(List<CreateStockRequestLineDto?>? rawLines, CancellationToken ct)
     {
         var requestedLines = ValidateAndMapLines(rawLines);
         var skus = requestedLines.Keys.OrderBy(s => s, StringComparer.Ordinal).ToArray();

@@ -55,6 +55,17 @@ if (args.Contains("--bootstrap-manager"))
     return;
 }
 
+var initialize = args is ["--init-dev"];
+if (initialize && !app.Environment.IsDevelopment())
+    throw new InvalidOperationException("--init-dev chỉ dùng trong Development.");
+
+if (app.Environment.IsDevelopment())
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<DemoSeeder>().InitializeAsync(migrateExisting: initialize);
+    if (initialize) return;
+}
+
 app.Services.GetRequiredService<JwtOptions>();
 if (app.Environment.IsDevelopment())
     app.MapOpenApi().RequireAuthorization();

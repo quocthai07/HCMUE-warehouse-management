@@ -144,7 +144,7 @@ def server(env, directory):
     with (directory / "api.log").open("w") as log:
         app = subprocess.Popen(APP + ["--urls", url], cwd=BACKEND, env=env, stdout=log, stderr=log)
         try:
-            for attempt in range(100):
+            for attempt in range(300):
                 if app.poll() is not None:
                     raise RuntimeError("API stopped before accepting requests")
                 try:
@@ -247,6 +247,89 @@ def ready_issue(url, clerk, manager, request_id, quantities):
     return path, {"deliveredInFull": True, "signedReceipt": True, "conditionNote": "Hàng nguyên vẹn",
                   "leftAt": ready["approvedAt"],
                   "lines": [{"sku": sku, "issuedQuantity": q} for sku, q in quantities]}
+
+
+def check_startup(env, folder):
+    """Only the first Development startup, before tables exist, may auto-load JSON."""
+    dev = {**env, "ASPNETCORE_ENVIRONMENT": "Development", "DOTNET_ENVIRONMENT": "Development"}
+    dev.pop("SEED_MODE", None)
+    prod = {**env, "ASPNETCORE_ENVIRONMENT": "Production", "DOTNET_ENVIRONMENT": "Production"}
+    with server(prod, folder):
+        assert sql(prod, "SELECT to_regclass('public.users') IS NULL") == "t"
+
+    balance = "SELECT count(*), sum(on_hand), sum(reserved) FROM items"
+    with server(dev, folder):
+        assert sql(dev, balance) == "50|2915|59"
+        assert sql(dev, HOLDS) == ""
+    sql(dev, "UPDATE items SET minimum_stock=31 WHERE sku='LY-SU'")
+    restart = {**dev, "Demo__Password": "", "SEED_MODE": "clean"}
+    with server(restart, folder):
+        assert sql(restart, balance) == "50|2915|59"
+        assert sql(restart, "SELECT minimum_stock FROM items WHERE sku='LY-SU'") == "31"
+        assert sql(restart, "SELECT count(*) FROM audit_events WHERE entity_type='OPENING'") == "1"
+
+    # Compose uses the same initializer, even when it needs to apply subsequent migrations.
+    existing = database(dev, "empty_tables", "migrated")
+    run(existing, *APP, "--init-dev")
+    with server(existing, folder):
+        assert sql(existing, "SELECT count(*) FROM users") == "0"
+        assert sql(existing, "SELECT count(*) FROM items") == "0"
+
+    fresh = database({**dev, "SEED_MODE": "clean"}, "first_compose")
+    run(fresh, *APP, "--init-dev")
+    run({**fresh, "SEED_MODE": "demo"}, *APP, "--init-dev")
+    assert sql(fresh, balance) == "2|15|0"
+    assert sql(fresh, LEDGER) == ""
+    print("PASS  startup: first Development run, restart, empty tables, Compose mode and Production", flush=True)
+
+
+def check_demo(env, folder):
+    """Demo history is reproducible, preserves pending work and reconciles with BM06."""
+    tables = ("users", "categories", "items", "suppliers", "stock_requests", "stock_issues",
+              "stock_receipts", "stocktakes", "audit_events", "stock_movements")
+    counts = "SELECT " + ", ".join(f"(SELECT count(*) FROM {name})" for name in tables)
+    run(env, *APP, "--seed", "demo")
+    first = sql(env, counts)
+    assert list(map(int, first.split("|"))) == [20, 10, 50, 12, 80, 76, 28, 16, 552, 455], first
+    run(env, *APP, "--seed", "demo")
+    assert sql(env, counts) == first
+    assert sql(env, HOLDS) == ""
+    assert sql(env, "SELECT count(*) FROM users WHERE NOT is_active") == "1"
+    assert sql(env, "SELECT count(*) FROM audit_events WHERE occurred_at > now()") == "0"
+    assert sql(env, """SELECT i.id FROM stock_issues i JOIN stock_issue_lines l ON l.issue_id=i.id
+        WHERE l.issued_quantity <> CASE WHEN i.status='COMPLETED' THEN l.approved_quantity ELSE 0 END""") == ""
+    assert sql(env, """SELECT s.id FROM stocktakes s JOIN stocktake_lines l ON s.id=l.stocktake_id
+        WHERE l.counted_quantity <> l.book_quantity AND (l.all_locations_counted IS NOT TRUE OR l.reason IS NULL)""") == ""
+    assert sql(env, """SELECT count(*) FROM audit_events WHERE entity_type='STOCKTAKE'
+        AND action='SUBMIT' AND after_data->'lines' IS NOT NULL""") == "15"
+    opened = sql(env, """SELECT (occurred_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+        FROM audit_events WHERE entity_type='OPENING'""")
+    with server(env, folder) as url:
+        manager = login(url, env, "demo_quanly", "MANAGER")
+        clerk = login(url, env, "demo_thukho", "CLERK")
+        requester = login(url, env, "demo_yeucau", "REQUESTER")
+        stock = {i["sku"]: i for i in call(url, "/inventory", token=clerk)}
+        visible = {i["sku"] for i in call(url, "/inventory", token=requester)}
+        assert len(stock) == 50 and visible == set(stock) - {"LICH-BAN-2025"}
+        assert stock["GHIM-AO"]["onHand"] == stock["GHIM-AO"]["reserved"] == 5
+        assert stock["TRANH-CS1"]["onHand"] == 0 and stock["LY-SU"]["damaged"] == 2
+        today = datetime.now(timezone(timedelta(hours=7))).date()
+        report = call(url, f"/reports/stock?from={opened}&to={today}", token=manager)
+        assert {l["sku"]: (l["closing"], l["currentReserved"]) for l in report["lines"]} == {
+            sku: (i["onHand"], i["reserved"]) for sku, i in stock.items()}
+        verify_exports(url, manager, report)
+
+        # Thử tiếp tục một phiếu đang giữ toàn bộ GHIM-AO ngay sau khi nạp.
+        issue_id = sql(env, """SELECT i.id FROM stock_issues i JOIN stock_issue_lines l ON l.issue_id=i.id
+            WHERE i.status='READY' AND l.sku='GHIM-AO'""")
+        issue = call(url, f"/issues/{issue_id}", token=clerk)
+        body = {"deliveredInFull": True, "signedReceipt": True, "conditionNote": "Hàng nguyên vẹn",
+                "leftAt": issue["approvedAt"],
+                "lines": [{"sku": l["sku"], "issuedQuantity": l["approvedQuantity"]} for l in issue["lines"]]}
+        done = call(url, f"/issues/{issue_id}/complete", "POST", clerk, body)
+        assert done["status"] == "COMPLETED"
+        assert sql(env, "SELECT on_hand,reserved FROM items WHERE sku='GHIM-AO'") == "0|0"
+    print("PASS  demo: 50 SKUs, 200 documents, repeat seed, BM06 and handover", flush=True)
 
 
 def check_fixture(env, folder):
@@ -1144,7 +1227,7 @@ def verify_release(env):
 
 def verify(check, env, folder):
     check(env, folder)
-    if check in (check_upgrade, check_deploy, check_release, check_chain, check_load):
+    if check in (check_upgrade, check_deploy, check_release, check_chain, check_load, check_demo, check_startup):
         verify_release(env)
     if check is not check_fixture:  # it writes held stock with SQL, behind the ledger's back
         assert sql(env, LEDGER) == "", f"{check.__name__}: the ledger does not add up"
@@ -1504,7 +1587,7 @@ def check_load(env, folder):
     print("PASS  T47 no HTTP errors, ledger and approved requests match inventory", flush=True)
 
 
-CHECKS = [check_contention, check_clean, check_fixture, check_issues, check_chain, check_release, check_versions, check_upgrade, check_accounts, check_history, check_deploy]
+CHECKS = [check_contention, check_clean, check_demo, check_startup, check_fixture, check_issues, check_chain, check_release, check_versions, check_upgrade, check_accounts, check_history, check_deploy]
 
 
 def main():
@@ -1536,7 +1619,7 @@ def main():
                 for check in checks:
                     name = check.__name__.removeprefix("check_")
                     (folder / name).mkdir()
-                    running.append(pool.submit(verify, check, database(env, name, "template1" if check in (check_clean, check_deploy) else "migrated"), folder / name))
+                    running.append(pool.submit(verify, check, database(env, name, "template1" if check in (check_clean, check_deploy, check_startup) else "migrated"), folder / name))
                 for check in running:
                     check.result()
         finally:
