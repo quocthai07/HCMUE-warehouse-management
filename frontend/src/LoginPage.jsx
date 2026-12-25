@@ -4,11 +4,6 @@ import Icon from './Icon.jsx'
 import './session.css'
 
 const REMEMBER_KEY = 'hcmue-warehouse-username'
-const SAMPLE_ACCOUNTS = [
-  ['demo_yeucau', 'Người yêu cầu'],
-  ['demo_thukho', 'Thủ kho'],
-  ['demo_quanly', 'Quản lý kho'],
-]
 
 function rememberedName() {
   try {
@@ -116,21 +111,6 @@ export default function LoginPage({ onLogin, notice, signedOut }) {
 
           {error && <div className="error-banner" role="alert">{error}</div>}
           <button className="btn btn-primary" disabled={busy}>{busy ? 'Đang đăng nhập…' : 'Đăng nhập'}</button>
-
-          <div className="login-hint">
-            <Icon name="info" size={19} />
-            <div>
-              <strong>Tài khoản mẫu</strong>
-              <p>Chọn một vai trò để điền tên đăng nhập, rồi nhập mật khẩu demo.</p>
-              <div className="login-samples">
-                {SAMPLE_ACCOUNTS.map(([name, label]) => (
-                  <button type="button" key={name} onClick={() => setUsername(name)} aria-pressed={username === name}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
         </form>
       </div>
     </main>
