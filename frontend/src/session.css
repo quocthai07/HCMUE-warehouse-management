@@ -21,12 +21,6 @@
 .login-remember input { width: 19px; height: 19px; accent-color: var(--primary); margin: 0; }
 .login-body .btn-primary { min-height: 51px; font-size: 1rem; justify-content: center; border-radius: 26px; }
 .login-notice { background: #fff2d7; color: #7c4c05; border-radius: 12px; padding: 11px 14px; font-size: .875rem; }
-.login-hint { display: flex; gap: 12px; align-items: flex-start; background: #e5f1fa; border-radius: 14px; padding: 16px 18px; color: #31405d; font-size: .875rem; }
-.login-hint > svg { color: var(--primary); margin-top: 1px; flex: none; }
-.login-hint strong { display: block; color: var(--primary); font-weight: 600; }
-.login-samples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.login-samples button { border: 1px solid #bccfdf; background: white; color: var(--primary); border-radius: 20px; padding: 5px 12px; font-size: .8125rem; font-weight: 500; }
-.login-samples button:hover, .login-samples button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: white; }
 
 .login-body .brand { display: none; color: var(--primary); margin: 0 0 16px; }
 .login-body .brand small { color: var(--muted); }
