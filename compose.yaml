@@ -23,20 +23,21 @@ services:
       - warehouse-net
     restart: unless-stopped
 
-  # Chạy một lần rồi thoát. Development: migration và seed `clean`. Môi trường khác: chỉ migration, không cần DEMO_PASSWORD.
+  # Chạy một lần rồi thoát. Development: migration và seed (`clean` mặc định, hoặc `demo` khi đặt SEED_MODE=demo). Môi trường khác: chỉ migration.
   migrate:
     build: ./backend
     image: hcmue-warehouse/backend:local
     environment:
       <<: *backend-env
       Demo__Password: ${DEMO_PASSWORD:-}
+      SEED_MODE: ${SEED_MODE:-clean}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         set -e
         ./efbundle --connection "$$ConnectionStrings__DefaultConnection"
         if [ "$$ASPNETCORE_ENVIRONMENT" = "Development" ]; then
-          dotnet WarehouseManagement.dll --seed clean
+          dotnet WarehouseManagement.dll --seed "$$SEED_MODE"
         fi
     depends_on:
       postgres:
