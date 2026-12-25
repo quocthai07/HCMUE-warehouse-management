@@ -31,8 +31,8 @@ var app = builder.Build();
 
 if (args.Contains("--seed"))
 {
-    if (args is not ["--seed", "clean" or "issue-fixture"])
-        throw new ArgumentException("Dùng --seed clean hoặc --seed issue-fixture.");
+    if (args is not ["--seed", "clean" or "issue-fixture" or "demo"])
+        throw new ArgumentException("Dùng --seed clean, --seed issue-fixture hoặc --seed demo.");
     await using var scope = app.Services.CreateAsyncScope();
     await scope.ServiceProvider.GetRequiredService<DemoSeeder>().RunAsync(args[1]);
     return;
