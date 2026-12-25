@@ -147,7 +147,7 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
         object? before = null, object? after = null, string? fingerprint = null) =>
         db.Add(AuditEvent.For("STOCK_RECEIPT", receipt.Id, action, actorId, oldStatus, receipt.Status, reason, before, after, fingerprint)).Entity;
 
-    static object Snapshot(StockReceipt r) => new
+    internal static object Snapshot(StockReceipt r) => new
     {
         r.SupplierId, r.SupplierName, r.DeliveredBy, r.DeliveredOn, r.DeliveryNote, r.DiscrepancyReason, r.IsolationArea, r.Notes,
         Lines = r.Lines.OrderBy(l => l.Sku, StringComparer.Ordinal).Select(l => new
@@ -174,7 +174,7 @@ public sealed class StockReceiptService(WarehouseDbContext db, StockService stoc
         return receipt;
     }
 
-    async Task<StockReceipt> ReadDraftAsync(CreateStockReceiptRequest body, CancellationToken ct)
+    internal async Task<StockReceipt> ReadDraftAsync(CreateStockReceiptRequest body, CancellationToken ct)
     {
         var deliveredBy = body.DeliveredBy?.Trim() ?? "";
         var deliveryNote = body.DeliveryNote?.Trim() ?? "";

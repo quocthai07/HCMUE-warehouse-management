@@ -1,0 +1,15 @@
+{
+  "openedBy": "demo_quanly",
+  "daysAgo": 0,
+  "users": [
+    {"username": "demo_yeucau", "fullName": "Người yêu cầu", "department": "CLB HCMUE", "role": "REQUESTER"},
+    {"username": "demo_thukho", "fullName": "Thủ kho", "department": "Kho", "role": "CLERK", "area": "Kho quà", "shift": "Ngày"},
+    {"username": "demo_quanly", "fullName": "Quản lý", "department": "Kho", "role": "MANAGER", "approvalLevel": "Quản lý"}
+  ],
+  "suppliers": [],
+  "items": [
+    {"sku": "LY-SU", "name": "Ly sứ HCMUE", "category": "Đồ uống", "unit": "Cái", "opening": 10, "minimumStock": 3},
+    {"sku": "SO-TAY", "name": "Sổ tay HCMUE", "category": "Văn phòng phẩm", "unit": "Quyển", "opening": 5, "minimumStock": 1}
+  ],
+  "events": []
+}

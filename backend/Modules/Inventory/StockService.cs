@@ -71,9 +71,10 @@ public sealed class StockService(WarehouseDbContext db)
     }
 
     /// <summary>Mốc mở sổ của CSDL mới. CSDL đã có dữ liệu được migration AddStockMovements ghi mốc này.</summary>
-    public void OpenLedger(long actorId, IEnumerable<Item> items)
+    public void OpenLedger(long actorId, IEnumerable<Item> items, DateTimeOffset? openedAt = null)
     {
         var opening = AuditEvent.For("OPENING", 1, StockMovementKind.Opening, actorId, null, null, "Số mở sổ");
+        if (openedAt.HasValue) opening.OccurredAt = openedAt.Value;
         db.Add(opening);
         foreach (var item in items.Where(i => i.OnHand > 0))
             Post(opening, StockMovementKind.Opening, item.Sku, item.OnHand, item.Reserved);
