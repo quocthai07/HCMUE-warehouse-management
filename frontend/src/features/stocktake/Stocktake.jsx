@@ -35,7 +35,7 @@ function CountList({ user, query, open, navigate, revision }) {
     if (next === query) list.reload()
     else navigate('stocktake?' + next)
   }
-  return <div className="document-page wh-page">
+  return <div className="document-page wh-page stocktake-page">
     <PageHeader title="Kiểm kê" note="Lịch sử kiểm kê và theo dõi đề nghị điều chỉnh tồn">
       {user.role === 'CLERK' && <button className="btn btn-primary" onClick={() => open('new')}><Icon name="plus" size={18}/>Lập biên bản</button>}
     </PageHeader>
@@ -52,12 +52,12 @@ function CountList({ user, query, open, navigate, revision }) {
     </section>
     <section className="panel"><Heading>Danh sách biên bản</Heading>
       <LoadState query={list}/>
-      {list.data && (rows.length ? <div className="table-scroll"><table className="data-table wh-table">
+      {list.data && (rows.length ? <div className="table-scroll"><table className="data-table wh-table wh-records">
         <thead><tr><th>Mã biên bản</th><th>Mốc kiểm kê</th><th>Phạm vi</th><th>Dòng lệch</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
         <tbody>{items.map(d => <tr key={d.code}>
-          <td><b>{d.code}</b><small>Vòng {d.roundNumber}</small></td><td>{formatTime(d.countedAt)}</td><td>{d.area}</td>
-          <td>{d.status === 'COUNTING' ? '—' : d.lines.filter(l => l.difference).length}</td>
-          <td><Status value={d.status}>{labels[d.status]}</Status></td>
+          <td data-label="Mã biên bản"><b>{d.code}</b><small>Vòng {d.roundNumber}</small></td><td data-label="Mốc kiểm kê">{formatTime(d.countedAt)}</td><td data-label="Phạm vi">{d.area}</td>
+          <td data-label="Dòng lệch">{d.status === 'COUNTING' ? '—' : d.lines.filter(l => l.difference).length}</td>
+          <td data-label="Trạng thái"><Status value={d.status}>{labels[d.status]}</Status></td>
           <td><button className="table-link" onClick={() => open(d.id)}>Chi tiết</button></td>
         </tr>)}</tbody>
       </table></div> : <p className="empty-state">Không có biên bản phù hợp.</p>)}
@@ -94,7 +94,7 @@ function OpenRound({ user, back, open }) {
       open(doc.id)
     } catch (err) { setBusy(false); setError(err.message) }
   }
-  return <form className="document-page wh-page" onSubmit={create}>
+  return <form className="document-page wh-page stocktake-page" onSubmit={create}>
     <PageHeader title="Lập biên bản kiểm kê" note="BM05 · Hệ thống ghi nhận tồn sổ tại thời điểm mở đợt.">
       <button type="button" className="btn btn-secondary" disabled={busy} onClick={back}>Quay lại</button>
       <button className="btn btn-primary" disabled={busy || !items.length || (scope !== 'all' && !selected.length)}>

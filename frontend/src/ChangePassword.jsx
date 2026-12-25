@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import Icon from './Icon.jsx'
+import AccountIdentity from './AccountIdentity.jsx'
 import PageHeader from './PageHeader.jsx'
 import { changePassword, newPasswordProblem, passwordProblem } from './api.js'
 import './features/admin/admin.css'
@@ -29,67 +30,62 @@ function usePasswordForm(onChanged) {
   return {
     form, busy, submit,
     reset: () => { setForm(blank); setError('') },
-    field: key => ({ type: 'password', required: true, maxLength: 128, disabled: busy, value: form[key],
+    field: key => ({ required: true, maxLength: 128, disabled: busy, value: form[key],
       onChange: event => { setForm({ ...form, [key]: event.target.value }); setError('') } }),
     message: error && <p className="error-banner" role="alert">{error}</p>,
   }
 }
 
-export default function ChangePassword({ user, onChanged }) {
-  const password = usePasswordForm(onChanged)
-  if (user.role === 'MANAGER') return <ManagerPassword user={user} password={password} />
-  const { field, busy, submit, message } = password
-  return <div className="document-page">
-    <PageHeader title="Đổi mật khẩu" note="Cập nhật mật khẩu cá nhân" />
-    <form className="panel password-panel" onSubmit={submit} noValidate>
-      <h2>Thông tin mật khẩu</h2>
-      <label className="field">Mật khẩu hiện tại *
-        <input autoComplete="current-password" {...field('current')} />
-      </label>
-      <label className="field">Mật khẩu mới *
-        <input autoComplete="new-password" placeholder="Từ 8 đến 128 ký tự" {...field('next')} />
-      </label>
-      <label className="field">Xác nhận mật khẩu mới *
-        <input autoComplete="new-password" {...field('confirm')} />
-      </label>
-      {message}
-      <div><button className="btn btn-primary" disabled={busy}><Icon name="save" size={18} />{busy ? 'Đang lưu…' : 'Lưu mật khẩu'}</button></div>
-    </form>
-  </div>
-}
+const fields = [
+  ['current', 'Mật khẩu hiện tại', 'Nhập mật khẩu hiện tại'],
+  ['next', 'Mật khẩu mới', 'Nhập mật khẩu mới'],
+  ['confirm', 'Xác nhận mật khẩu mới', 'Nhập lại mật khẩu mới'],
+]
 
-// Quản lý kho · 08 · Đổi mật khẩu: biểu mẫu bên trái, thẻ tài khoản và yêu cầu mật khẩu bên phải.
-function ManagerPassword({ user, password: { form, field, busy, submit, reset, message } }) {
+export default function ChangePassword({ user, onChanged }) {
+  const { form, field, busy, submit, reset, message } = usePasswordForm(onChanged)
+  const [visible, setVisible] = useState({})
+  const manager = user.role === 'MANAGER'
   const rules = [
     ['Từ 8 đến 128 ký tự', !newPasswordProblem(form.next)],
     ['Khác mật khẩu hiện tại', form.next !== '' && form.next !== form.current],
     ['Khớp với phần xác nhận', form.next !== '' && form.next === form.confirm],
   ]
-  return <div className="document-page">
-    <PageHeader title="Đổi mật khẩu" note="Quản lý thông tin đăng nhập của bạn." />
-    <div className="password-layout">
+  return <div className={'document-page account-page' + (manager ? '' : ' personal-password')}>
+    <PageHeader title="Đổi mật khẩu" note={manager ? 'Quản lý thông tin đăng nhập của bạn.' : 'Cập nhật mật khẩu cá nhân'} />
+    <div className={manager ? 'password-layout' : undefined}>
       <form className="panel password-panel" onSubmit={submit} noValidate>
-        <h2>Thông tin bảo mật</h2>
-        <label className="field">Mật khẩu hiện tại<input autoComplete="current-password" placeholder="Nhập mật khẩu hiện tại" {...field('current')} /></label>
-        <label className="field">Mật khẩu mới<input autoComplete="new-password" placeholder="Từ 8 đến 128 ký tự" {...field('next')} /></label>
-        <label className="field">Xác nhận mật khẩu mới<input autoComplete="new-password" placeholder="Nhập lại mật khẩu mới" {...field('confirm')} /></label>
+        <h2>{manager ? 'Thông tin bảo mật' : 'Thông tin mật khẩu'}</h2>
+        {fields.map(([key, label, placeholder]) => <div key={key} className="field">
+          <label htmlFor={'password-' + key}>{label}{!manager && ' *'}</label>
+          <span className="password-field">
+            <input {...field(key)} id={'password-' + key} type={visible[key] ? 'text' : 'password'}
+              autoComplete={key === 'current' ? 'current-password' : 'new-password'}
+              placeholder={key === 'next' && manager ? 'Từ 8 đến 128 ký tự' : placeholder} />
+            <button type="button" className="icon-button" disabled={busy}
+              aria-label={(visible[key] ? 'Ẩn ' : 'Hiện ') + label.toLowerCase()} aria-pressed={!!visible[key]}
+              onClick={() => setVisible(value => ({ ...value, [key]: !value[key] }))}>
+              <Icon name={visible[key] ? 'eyeOff' : 'eye'} size={19} />
+            </button>
+          </span>
+        </div>)}
         {message}
         <div className="request-info-actions">
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={reset}>Hủy</button>
-          <button className="btn btn-primary" disabled={busy}><Icon name="save" size={18} />{busy ? 'Đang lưu…' : 'Cập nhật mật khẩu'}</button>
+          {manager && <button type="button" className="btn" disabled={busy} onClick={() => { reset(); setVisible({}) }}>Hủy</button>}
+          <button className="btn btn-primary" disabled={busy}>
+            {manager ? <Icon name="check" size={18} /> : <img src="/warehouse/material/save.svg" alt="" />}
+            {busy ? 'Đang lưu…' : manager ? 'Cập nhật mật khẩu' : 'Lưu mật khẩu'}
+          </button>
         </div>
       </form>
-      <aside className="panel password-side">
-        <div className="password-account">
-          <span className="profile-avatar" aria-hidden="true">{user.username.replace(/^demo_/, '').slice(0, 2).toUpperCase()}</span>
-          <span><b>{user.username}</b><small>{user.username}</small></span>
-        </div>
+      {manager && <aside className="panel password-side">
+        <div className="password-account"><AccountIdentity user={user} /></div>
         <h2>Yêu cầu mật khẩu</h2>
         <ul className="password-rules">{rules.map(([text, ok]) => <li key={text} className={ok ? 'ok' : ''}>
           <Icon name={ok ? 'check' : 'info'} size={18} />{text}<span className="sr-only">{ok ? ': đạt' : ': chưa đạt'}</span>
         </li>)}</ul>
         <p className="muted">Dùng mật khẩu riêng cho tài khoản quản lý kho.</p>
-      </aside>
+      </aside>}
     </div>
   </div>
 }

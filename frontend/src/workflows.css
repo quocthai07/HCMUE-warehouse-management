@@ -65,3 +65,29 @@
   .wh-filters .wh-buttons { width: 100%; }
   .wh-page .page-actions { flex-wrap: wrap; }
 }
+
+.stocktake-page { max-width: 1120px; margin-inline: auto; }
+.stocktake-page .page-header { align-items: center; min-height: 72px; margin-bottom: 2px; }
+.stocktake-page .page-header h1, .stocktake-page .panel h2 { letter-spacing: normal; }
+.stocktake-page .panel .wh-title { font-size: 1.125rem; }
+.stocktake-page .wh-table { font-size: .875rem; }
+.stocktake-page .wh-table th { font-size: .8125rem; background: #f6f8fb; }
+.stocktake-page .wh-count input[inputmode="numeric"] { text-align: center; }
+
+@media (max-width: 760px) {
+  .stocktake-page .wh-records, .inventory-page .wh-records, .wh-records :is(tbody,tr) {
+    display: block; width: 100%; min-width: 0;
+  }
+  .wh-records thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .wh-records tr { padding: 10px; }
+  .wh-records tr + tr { border-top: 1px solid var(--border); }
+  .wh-records tr td {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; height: auto;
+    min-height: 35px; justify-content: space-between; padding: 5px; border: 0; overflow-wrap: anywhere;
+  }
+  .wh-records td[data-label]::before { content: attr(data-label); color: var(--muted); font-weight: 500; font-size: .8rem; }
+  .wh-records tr td.code { white-space: normal; }
+  .wh-records td:not([data-label]) { justify-content: flex-end; }
+  .wh-records td small { margin-left: auto; }
+  .wh-records .table-link { min-height: 40px; }
+}

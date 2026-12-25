@@ -43,7 +43,7 @@ export async function deleteItem(sku) {
 }
 
 /** Kiểm tra phía trình duyệt, cùng quy tắc với ItemService. Trả thông báo lỗi đầu tiên hoặc ''. */
-export function itemProblem({ sku, name, categoryId, unit, specification, minimumStock, reason }, creating) {
+export function itemDetailsProblem({ sku, name, categoryId, unit, specification, minimumStock }, creating) {
   if (creating && !/^[A-Z0-9][A-Z0-9-]{0,31}$/.test(String(sku ?? '').trim().toUpperCase())) {
     return 'Mã SKU gồm 1–32 ký tự chữ in hoa, số hoặc dấu gạch ngang, bắt đầu bằng chữ hoặc số.'
   }
@@ -54,6 +54,9 @@ export function itemProblem({ sku, name, categoryId, unit, specification, minimu
   if (!Number.isInteger(Number(minimumStock)) || String(minimumStock).trim() === '' || Number(minimumStock) < 0) {
     return 'Ngưỡng cảnh báo phải là số nguyên không âm.'
   }
-  if (!String(reason ?? '').trim()) return 'Vui lòng nhập lý do.'
   return ''
+}
+
+export function itemProblem(form, creating) {
+  return itemDetailsProblem(form, creating) || (String(form.reason ?? '').trim() ? '' : 'Vui lòng nhập lý do.')
 }

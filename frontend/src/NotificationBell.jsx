@@ -125,7 +125,7 @@ export default function NotificationBell({ user, open, onOpen, onClose, navigate
   return <>
     <button type="button" className="icon-button bell" aria-haspopup="dialog" aria-expanded={open}
       aria-label={unreadCount ? `Thông báo (${unreadCount} chưa đọc)` : 'Thông báo'} onClick={onOpen}>
-      <Icon name="bell" size={22} />
+      {unreadCount ? <img alt="" src="/warehouse/material/bell.svg" /> : <Icon name="bell" size={22} />}
       {unreadCount > 0 && <span className="bell-badge" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>}
     </button>
     {open && <AlertsModal loading={alerts.loading} error={alerts.error} warning={alerts.warning}
@@ -155,7 +155,7 @@ function AlertsModal({ loading, error, warning, unreadAlerts, readHistory, onMar
   const showingHistory = tab === 'history'
   const list = showingHistory ? readHistory : unreadAlerts
 
-  return <Modal title="Thông báo" onClose={onClose}>
+  return <Modal title="Thông báo" className="account-dialog" onClose={onClose}>
     <div className="alerts-tabs" role="tablist" aria-label="Phân loại thông báo">
       <button
         type="button"

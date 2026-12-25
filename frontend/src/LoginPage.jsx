@@ -18,6 +18,13 @@ function rememberedName() {
   }
 }
 
+function LoginBrand() {
+  return <div className="brand">
+    <img src="/warehouse/material/logo.png" width="43" height="43" alt="" />
+    <div>HCMUE<small>Kho quà lưu niệm</small></div>
+  </div>
+}
+
 export default function LoginPage({ onLogin, notice, signedOut }) {
   const [username, setUsername] = useState(rememberedName)
   const [remember, setRemember] = useState(() => rememberedName() !== '')
@@ -49,10 +56,7 @@ export default function LoginPage({ onLogin, notice, signedOut }) {
   return (
     <main className="login-page">
       <div className="login-brand">
-        <div className="brand">
-          <img src="/warehouse/logo.svg" width="43" height="43" alt="" />
-          <div>HCMUE<small>Kho quà lưu niệm</small></div>
-        </div>
+        <LoginBrand />
         <div className="login-slogan">
           <p>Mỗi món quà,<br /><span>một dấu ấn HCMUE.</span></p>
           <small>Trường Đại học Sư phạm TP. Hồ Chí Minh</small>
@@ -62,6 +66,7 @@ export default function LoginPage({ onLogin, notice, signedOut }) {
 
       <div className="login-body">
         <form onSubmit={submit}>
+          <LoginBrand />
           <div>
             <h1>Chào mừng trở lại</h1>
             <p className="muted">Đăng nhập vào kho quà lưu niệm HCMUE.</p>

@@ -1,0 +1,36 @@
+/* BM01 và Tra cứu tồn kho, khung máy tính 1.440 px. */
+.inventory-page { grid-template-columns: minmax(0, 1fr); max-width: 1120px; margin-inline: auto; }
+.inventory-page .page-header { margin: 0; min-height: 72px; align-items: center; }
+.inventory-page .page-header h1, .inventory-page .panel h2 { letter-spacing: normal; }
+.inventory-page .btn { font-size: .9rem; }
+.inventory-page .panel h2 { font-size: 1.125rem; margin-bottom: 14px; }
+.inventory-page .panel h2::before, .personal-password .panel h2::before {
+  mask: none; background: url('/warehouse/material/file.svg') center no-repeat;
+}
+.inventory-page .field { font-weight: 600; line-height: 20px; color: #344463; }
+.inventory-page select { background-image: url('/warehouse/material/drop.svg'); background-position: right 14px center; }
+.inventory-page input:disabled { background: var(--background); }
+.inventory-page .data-table { font-size: .875rem; }
+.inventory-page .data-table th { font-size: .8125rem; padding-block: 14px; background: #f6f8fb; }
+.inventory-page .table-scroll { margin-top: 12px; }
+.inventory-page .panel:has(.filter-bar) { padding-block: 22px 20px; }
+.inventory-page .panel:has(.mg-stock-table) { padding-bottom: 12px; }
+.inventory-page .panel-caption { margin: 0; }
+.inventory-page .notice { margin: 0; background: #e8f2f7; }
+.inventory-page.item-form .form-grid { margin: 18px 0 0; }
+.inventory-page.item-form .btn-secondary { min-width: 98px; }
+.inventory-page.item-form .btn-primary { min-width: 160px; padding-inline: 15px; }
+.inventory-page.item-form .panel { padding-block: 22px 40px; }
+.inventory-page.item-form .error-banner { margin-top: 18px; }
+.inventory-page .item-status { margin-top: 30px; min-width: 205px; }
+.inventory-page .item-status.btn-danger { color: #b7281a; background: white; border-color: #cf4131; }
+.inventory-page .item-status.btn-danger:hover { background: #fff1ee; }
+.inventory-page input[list] { background: white url('/warehouse/material/drop.svg') right 14px center no-repeat; }
+.inventory-page input[list]::-webkit-calendar-picker-indicator { opacity: 0; }
+.app-dialog .item-form > .field { margin: 16px 0; }
+@media (max-width: 630px) {
+  .inventory-page { gap: 16px; }
+  .inventory-page.item-form .panel { padding-bottom: 20px; }
+  .inventory-page .page-actions { gap: 8px; }
+  .inventory-page.item-form .page-actions .btn { min-width: 0; }
+}

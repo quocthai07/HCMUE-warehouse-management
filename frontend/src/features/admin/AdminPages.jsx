@@ -26,7 +26,7 @@ export function Permissions({ navigate, initialRole }) {
   const [role, setRole] = useState(Object.hasOwn(MATRIX, initialRole) ? initialRole : 'MANAGER')
   const rows = [...new Set(Object.values(MATRIX).flatMap(Object.keys))].map(name => [name, MATRIX[role][name] ?? [0, 0, 0, 0]])
   const granted = rows.flatMap(([, flags]) => flags).filter(Boolean).length
-  return <div className="document-page">
+  return <div className="document-page account-page">
     <PageHeader title="Cấp quyền truy cập" note="Tra cứu các thao tác được phép theo vai trò." />
     <div className="permission-layout">
       <section className="panel permission-groups" aria-labelledby="groups-title">
@@ -39,7 +39,7 @@ export function Permissions({ navigate, initialRole }) {
           </button>)}
         </div>
       </section>
-      <section className="panel" aria-labelledby="matrix-title">
+      <section className="panel permission-matrix" aria-labelledby="matrix-title">
         <h2 id="matrix-title"><Icon name="shield" size={20} /> Quyền của nhóm {ROLE_LABELS[role]}</h2>
         <div className="table-scroll"><table className="data-table permission-table">
           <thead><tr><th>Chức năng</th>{ACTIONS.map(action => <th key={action}>{action}</th>)}</tr></thead>

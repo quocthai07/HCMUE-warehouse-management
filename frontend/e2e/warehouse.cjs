@@ -42,6 +42,31 @@ async function stock(page, expected) {
   console.log('LY-SU',expected.join('/'))
 }
 
+async function checkAccountScreens(manager) {
+  await manager.setViewportSize({ width: 390, height: 844 })
+  await click(manager, 'Tài khoản của tôi')
+  const dialog = manager.getByRole('dialog')
+  await dialog.getByText('demo_quanly · Quản lý kho').waitFor()
+  await dialog.getByRole('button', { name: 'Đổi mật khẩu' }).click()
+  await click(manager, 'Hiện mật khẩu hiện tại')
+  assert.equal(await manager.locator('.password-panel input[type=password]').count(), 2)
+  await click(manager, 'Hủy')
+  assert.equal(await manager.locator('.password-panel input[type=password]').count(), 3)
+
+  await route(manager, 'users')
+  await manager.locator('#profile-title').waitFor()
+  await click(manager, 'Thêm người dùng')
+  await dialog.getByLabel('Mật khẩu ban đầu').waitFor()
+  await manager.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await route(manager, 'permissions')
+  const table = manager.locator('.permission-matrix .table-scroll')
+  await table.waitFor()
+  assert.ok(await table.evaluate(el => el.scrollWidth <= el.clientWidth))
+  assert.equal(await table.locator('input:enabled').count(), 0)
+  await manager.setViewportSize({ width: 1440, height: 1050 })
+}
+
 async function openQueue(page, doc) {
   await route(page, 'approvals')
   await click(page,'Mở ' + doc.code)
@@ -103,6 +128,7 @@ async function run() {
   }
   try {
     const [r,c,m] = await Promise.all(['yeucau','thukho','quanly'].map(login))
+    await checkAccountScreens(m)
     await stock(m,[10,0,10])
     for (const p of ['/requests','/issues','/receipts','/stocktakes']) assert.equal((await api(m,p)).length,0,'Cần DB clean')
     for (const [page,label] of [[r,'01-nguoi-yeu-cau'],[c,'02-thu-kho'],[m,'03-quan-ly']]) {
@@ -273,9 +299,14 @@ async function run() {
     await route(m,'catalog')
     const row = m.locator('tbody tr').filter({hasText:'LY-SU'}).first()
     await row.getByText('Sửa',{exact:true}).click()
+    await see(m,'Cập nhật mặt hàng')
+    assert.ok(await m.getByLabel('Mã SKU').first().isDisabled())
     await fill(m,'Quy cách','Hộp một ly')
+    await click(m,'Lưu thay đổi')
+    await click(m,'Xác nhận lưu')
+    await m.getByRole('dialog').getByText('Vui lòng nhập lý do.').waitFor()
     await fill(m,'Lý do sửa','Ghi bổ sung thông tin đóng gói')
-    await click(m,'Lưu mặt hàng')
+    await click(m,'Xác nhận lưu')
     await button(m,'In BM01').waitFor()
     await row.getByText('Lịch sử / In').click()
     await print(m,'BM01')
