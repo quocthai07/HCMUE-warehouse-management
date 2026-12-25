@@ -157,7 +157,21 @@ dotnet build tests/Reservations -c Release
 python tests/verify-demo.py
 ```
 
-Bộ mặc định chạy 13 nhóm kiểm thử. Để đo T47 riêng, chạy `python3 tests/verify-demo.py load` (Windows dùng `python`). Cần khoảng 6 phút cộng thời gian dựng CSDL thử. Không chạy `tests/load-fixture.sql` trên kho đang sử dụng. Xem [kịch bản, kết quả đo và giới hạn](docs/son-w5-w6.md).
+Bộ mặc định chạy 13 nhóm kiểm thử. Chạy riêng T30 và T47 từ thư mục gốc sau khi build Release.
+
+**T30 · Phục hồi và đối chiếu số dư**
+
+```bash
+python3 tests/verify-demo.py restore
+```
+
+Lệnh tự tạo kho mẫu `t30` trên PostgreSQL tạm, sao lưu 50 SKU và 200 chứng từ, kiểm tra SHA-256 rồi phục hồi vào `t30_restored`. Kết quả hiển thị thời gian phục hồi, số dư trước và sau, số SKU lệch, đối soát sổ kho và giữ chỗ theo BM02. Chương trình so từng dòng của 12 bảng, cấp lại quyền ứng dụng, đổi khóa ký, kiểm tra JWT cũ bị từ chối, đăng nhập lại và đối chiếu BM06. Bản sao và cụm thử được dọn khi kết thúc. Lệnh không cần tệp trong Downloads hay thông tin đăng nhập của kho đang dùng.
+
+**T47 · Đo tải**
+
+Để đo T47 riêng, chạy `python3 tests/verify-demo.py load` (Windows dùng `python`). Cần khoảng 6 phút cộng thời gian dựng CSDL thử. Không chạy `tests/load-fixture.sql` trên kho đang sử dụng. Xem [kịch bản, kết quả đo và giới hạn](docs/son-w5-w6.md).
+
+Kết quả T47 gồm thời điểm chạy, phiên bản Git và PostgreSQL, số mẫu, p95, thời gian lớn nhất của từng luồng, thời gian xuất CSV/XLSX, tổng phản hồi theo mã HTTP, số lỗi 4xx/5xx và số lỗi mạng. Mặc định bài đo đặt `DOTNET_PROCESSOR_COUNT=2` nếu chưa cấu hình. Tải gồm 20 phiên, 60 giây làm nóng và 300 giây đo. Số mẫu và p95 chỉ tính trong 300 giây đo. Bộ đếm HTTP tính từ lúc làm nóng đến hết bước xuất báo cáo, bỏ qua các bước khởi động và đăng nhập.
 
 Khi ghép FR04, service của BM02 mở giao dịch `ReadCommitted`, khóa và đọc lại phiếu `PENDING`, kiểm tra người duyệt, rồi truyền đủ các dòng vào `StockService.ReserveAsync`. Lưu quyết định duyệt và commit trong cùng giao dịch. `LockItemsAsync` trả bản đọc mới dưới khóa SKU. Khi giữ chỗ hoặc bàn giao, dùng `ReserveAsync` hoặc `IssueReservedAsync` để cập nhật tồn trong giao dịch của phiếu.
 
