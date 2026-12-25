@@ -12,10 +12,11 @@ export function Avatar({ user }) {
 
 export default function AccountIdentity({ user, compact = false }) {
   const role = ROLE_LABELS[user.role]
+  const displayName = compact && user.fullName === role ? user.username : user.fullName || user.username
   return <>
     <Avatar user={user} />
     <span className="profile-info">
-      {user.fullName || user.username}
+      {displayName}
       <small>{compact || !user.fullName ? role : user.username + ' · ' + role}</small>
     </span>
   </>

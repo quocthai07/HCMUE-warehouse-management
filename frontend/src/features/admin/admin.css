@@ -17,7 +17,7 @@
 
 .password-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); max-width: 1110px; gap: 20px; align-items: start; }
 .password-layout .field { max-width: none; }
-.password-side { display: grid; gap: 16px; }
+.password-side { display: grid; gap: 21px; }
 .password-account { display: flex; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .password-account b { display: block; }
 .password-account small { color: var(--muted); }
@@ -59,7 +59,7 @@
 .permission-table td:first-child { overflow-wrap: anywhere; }
 .permission-layout .priced-summary + .table-footnote { margin-top: 14px; }
 
-.account-page { gap: 24px; }
+.document-page.account-page { gap: 24px; }
 .account-page > .page-header { margin-bottom: 0; align-items: center; }
 .account-page .panel h2 { font-size: 1.125rem; letter-spacing: -.025em; }
 .account-page .panel, .inventory-page .panel { box-shadow: 0 3px 12px #0e35600d; }
@@ -73,14 +73,14 @@
 .password-account small { font-weight: 400; }
 .password-side .muted, .password-rules { font-size: .9rem; }
 .password-side h2 { margin: 0; }
-.password-rules { gap: 16px; }
+.password-rules { gap: 18px; }
 .personal-password { max-width: 1120px; margin-inline: auto; }
 .personal-password .page-header { min-height: 72px; }
 .personal-password .page-header h1, .personal-password .panel h2 { letter-spacing: normal; }
-.personal-password .field { font-weight: 600; line-height: 20px; }
+.personal-password .field { font-weight: 600; color: #31405d; gap: 6px; line-height: 22px; }
 .personal-password .btn { min-width: 210px; }
 @media (min-width: 901px) {
-  .personal-password .password-panel { grid-template-columns: minmax(0, 520px) 1fr; padding-block: 22px 48px; }
+  .personal-password .password-panel { grid-template-columns: minmax(0, 520px) 1fr; padding-block: 22px 47px; }
   .personal-password .password-panel > * { grid-column: 1; }
   .personal-password .password-panel .request-info-actions { grid-column: 2; grid-row: 4; align-self: end; margin-bottom: -18px; }
 }
@@ -101,8 +101,12 @@
 .account-filter summary { cursor: pointer; color: var(--muted); font-size: .8125rem; padding: 4px; }
 .account-filter[open] .user-filters { margin-block: 8px; }
 .users-page .form-grid.two { gap: 16px 14px; }
-.account-dialog .new-account .form-grid { grid-template-columns: minmax(0, 1fr); gap: 13px; }
-.account-dialog .new-account .request-info-actions { position: sticky; bottom: 0; padding-block: 8px; background: white; }
+.users-page .request-info .field, .create-user-dialog .field { font-weight: 600; color: #31405d; line-height: 20px; }
+.create-user-dialog .account-wide { grid-column: 1 / -1; }
+@media (min-width: 631px) {
+  .create-user-dialog .new-account { gap: 24px; }
+  .create-user-dialog .new-account .form-grid { gap: 18px 14px; }
+}
 
 .permission-matrix { padding: 0 0 20px; overflow: hidden; }
 .permission-matrix > h2 { margin: 0; padding: 16px 22px; }
@@ -120,7 +124,7 @@
   .permission-layout .permission-groups .request-card-main b { font-size: .8125rem; white-space: nowrap; }
 }
 @media (max-width: 630px) {
-  .account-page, .account-page .request-split, .password-layout, .permission-layout { gap: 14px; }
+  .document-page.account-page, .account-page .request-split, .password-layout, .permission-layout { gap: 14px; }
   .account-page .panel { border-radius: 17px; }
   .account-page .panel h2 { font-size: 1rem; }
   .account-page .page-header { gap: 12px; }
@@ -129,7 +133,7 @@
   .account-page .btn { padding-inline: 12px; font-size: .83rem; }
   .account-page .password-panel, .account-page .password-side { gap: 12px; }
   .password-rules { gap: 10px; }
-  .users-page .form-grid.two { grid-template-columns: minmax(0, 1fr); }
+  .users-page .form-grid.two, .create-user-dialog .new-account .form-grid { grid-template-columns: minmax(0, 1fr); }
   .users-page .request-card { flex-wrap: nowrap; gap: 8px; }
   .users-page .user-role { display: none; }
   .permission-matrix > h2 { padding: 13px 10px; }

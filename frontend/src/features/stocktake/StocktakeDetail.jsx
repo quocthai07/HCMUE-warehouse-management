@@ -105,7 +105,8 @@ function Round({ doc, user, back, reload, message }) {
   }
   const change = action => { setOp(action); if (!stale) setError(null) }
   return <form className="document-page wh-page stocktake-page" onSubmit={submit}>
-    <PageHeader title={'Kiểm kê ' + doc.code} note={'BM05 · Vòng ' + doc.roundNumber + ' · ' + labels[doc.status]}>
+    <PageHeader title={editing ? 'Lập biên bản kiểm kê' : 'Kiểm kê ' + doc.code}
+      note={'BM05 · ' + (editing ? 'Đối chiếu số kho và số thực đếm' : labels[doc.status]) + ' · Vòng ' + doc.roundNumber}>
       <button type="button" className="btn btn-secondary" disabled={busy} onClick={back}>Quay lại</button>
       {editing && <button type="button" className="btn btn-secondary" onClick={save} disabled={busy}>Lưu nháp</button>}
       {!editing && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => reload()}>Làm mới</button>}
@@ -114,25 +115,26 @@ function Round({ doc, user, back, reload, message }) {
         {diff ? 'Gửi đề nghị điều chỉnh' : 'Gửi kết quả kiểm kê'}</button>}
     </PageHeader>
     {message && <p className="notice warning" role="status">{message}</p>}
-    <section className="panel"><div className="panel-heading"><Heading>Thông tin đợt kiểm kê</Heading><Status value={doc.status}>{labels[doc.status]}</Status></div>
-      <FieldList entries={[['Phạm vi',doc.area], ['Mốc kiểm kê',formatTime(doc.countedAt)], ['Người lập','#' + doc.createdById],
+    <section className="panel"><div className="panel-heading"><h2>Thông tin đợt kiểm kê</h2><Status value={doc.status}>{labels[doc.status]}</Status></div>
+      <FieldList entries={[['Mã biên bản',doc.code], ['Phạm vi',doc.area], ['Mốc kiểm kê',formatTime(doc.countedAt)], ['Người lập','#' + doc.createdById],
         ['Thành phần',doc.participants], ...(doc.reviewedAt ? [['Người xử lý','#' + doc.reviewedById],['Thời điểm xử lý',formatTime(doc.reviewedAt)]] : []),
         ...(doc.appliedAt ? [['Đã cập nhật tồn','#' + doc.appliedById + ' · ' + formatTime(doc.appliedAt)]] : [])]}/>
       {doc.status === 'COUNTING' && !editing && <p className="notice">Thủ kho lập biên bản đang kiểm đếm.</p>}
       {doc.rejectionReason && <p className="notice warning">Ý kiến quản lý · {doc.rejectionReason}</p>}
     </section>
-    <section className="panel"><Heading icon="box">Kết quả kiểm kê</Heading>
+    <section className="panel"><h2>Kết quả kiểm kê</h2>
       {editing && <p className="table-footnote">Cộng số lượng ở mọi vị trí của từng SKU trong kho. Nếu còn kệ chưa đếm, hãy lưu nháp.</p>}
       <LoadState query={inventory}/>
       <div className="table-scroll"><table className="data-table wh-table wh-count">
-        <thead><tr><th>Mã SKU / Tên hàng</th><th>Tồn sổ</th><th>Thực đếm</th><th>Chênh lệch</th><th>Tồn đề xuất</th>
+        <thead><tr><th>Mã SKU</th><th>Tên mặt hàng</th><th>Tồn sổ</th><th>Thực đếm</th><th>Chênh lệch</th><th>Tồn đề xuất</th>
           {(editing || reviewing) && <th>Giữ chỗ</th>}<th>Lý do chênh lệch</th></tr></thead>
         <tbody>{lines.map(l => {
           const field = (name, label) => <input aria-label={label + ' ' + l.sku} inputMode="numeric" autoComplete="off"
             disabled={busy} value={draft.rows?.[l.sku]?.[name] ?? ''} placeholder="—" maxLength={10}
             onChange={e => update(l.sku,name,e.target.value)}/>
           return <tr key={l.sku} className={l.difference ? 'wh-diff' : ''}>
-            <td data-label="Mặt hàng"><b>{l.sku}</b><small>{l.name} · {l.unit}</small></td>
+            <td data-label="Mã SKU"><b>{l.sku}</b></td>
+            <td data-label="Tên mặt hàng"><span>{l.name} · {l.unit}</span></td>
             <td data-label="Tồn sổ">{l.bookQuantity}</td>
             <td data-label="Thực đếm">{editing ? field('count','Thực đếm') : l.countedQuantity ?? '—'}</td>
             <td data-label="Chênh lệch"><b>{signed(l.difference)}</b></td>
@@ -169,7 +171,7 @@ function Round({ doc, user, back, reload, message }) {
         <button key={action} className={'btn ' + (action === 'approve' ? 'btn-primary' : 'btn-secondary')} type="button"
           disabled={busy || (action === 'approve' && (stale || !ready))} onClick={() => change(action)}>{choices[action]}</button>)}
     </div>
-    {op && <section className="panel"><Heading>{choices[op]}</Heading>
+    {op && <section className="panel"><h2>{choices[op]}</h2>
       {op === 'approve' ? <p>Có {diff} dòng lệch. Xác nhận cập nhật {adjustments} mặt hàng theo mức tồn đề xuất?</p> :
         <label className="field">Lý do *<textarea autoFocus required rows={2} name="reason" maxLength={250}/></label>}
       <div className="wh-buttons wh-end"><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => change('')}>Hủy</button>

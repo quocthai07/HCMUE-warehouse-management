@@ -243,8 +243,11 @@ function Workspace({ user, onLogout, onPasswordChanged, welcome }) {
         </div>
       </Modal>}
       {dialog === 'location' && <Modal title="Kho Trung tâm CS1" className="account-dialog" onClose={() => setDialog('')}>
-        <p>Kho quà lưu niệm HCMUE</p>
-        <p className="muted">280 An Dương Vương, TP. Hồ Chí Minh</p>
+        <div className="location-info">
+          <img src="/warehouse/material/campus.svg" alt="" />
+          <div>Kho quà lưu niệm HCMUE<p className="muted">280 An Dương Vương, TP. Hồ Chí Minh</p></div>
+        </div>
+        <div className="request-actions"><button className="btn btn-primary" onClick={() => setDialog('')}>Đã hiểu</button></div>
       </Modal>}
       {dialog === 'search' && <SearchLookup role={user.role} navigate={navigate} onClose={() => setDialog('')} />}
     </div>
@@ -298,7 +301,7 @@ function Sidebar({ role, current, expanded, onClose, onLogout, signingOut }) {
   </>
 }
 
-// Tìm nhanh (Ctrl K) chỉ tải thêm phiếu nhập và xuất cho thủ kho, quản lý.
+// Chỉ tải thêm phiếu nhập, xuất và kiểm kê cho các vai trò kho.
 function SearchLookup({ role, navigate, onClose }) {
   const staff = STAFF.includes(role)
   const [search, setSearch] = useState('')
@@ -351,7 +354,7 @@ function SearchLookup({ role, navigate, onClose }) {
       <input type="search" placeholder="Tìm chức năng, chứng từ, SKU…" value={search} onChange={event => setSearch(event.target.value)} />
     </label>
     {error && <p className="error-banner" role="alert">{error}</p>}
-    <div className="lookup-results">
+    <div className="lookup-results" key={search} role="region" aria-label="Kết quả tìm nhanh">
       {shortcuts.map(([id, item]) => <button key={id} type="button" onClick={() => navigate(id)}>
         <Icon name={item.icon} /><span>{item.label}</span><Icon name="chevron" size={16} />
       </button>)}

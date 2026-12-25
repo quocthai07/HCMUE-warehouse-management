@@ -57,7 +57,19 @@ async function checkAccountScreens(manager) {
   await manager.locator('#profile-title').waitFor()
   await click(manager, 'Thêm người dùng')
   await dialog.getByLabel('Mật khẩu ban đầu').waitFor()
+  const username = dialog.getByLabel('Tên đăng nhập')
+  const role = dialog.getByLabel('Nhóm người dùng')
+  assert.ok((await username.boundingBox()).y < (await role.boundingBox()).y)
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await manager.setViewportSize({ width: 1440, height: 1120 })
+  assert.equal((await username.boundingBox()).y, (await role.boundingBox()).y)
+  assert.ok(await dialog.evaluate(el => el.scrollHeight <= el.clientHeight))
+  for (const [value, fields] of [['CLERK', ['Khu vực', 'Ca làm việc']], ['MANAGER', ['Cấp duyệt', 'Hạn mức duyệt']]]) {
+    await role.selectOption(value)
+    for (const label of fields) assert.ok(await dialog.getByLabel(label).evaluate(input => input.required))
+  }
   await manager.keyboard.press('Escape')
+  await manager.setViewportSize({ width: 390, height: 844 })
   await dialog.waitFor({ state: 'hidden' })
   await route(manager, 'permissions')
   const table = manager.locator('.permission-matrix .table-scroll')
@@ -65,6 +77,19 @@ async function checkAccountScreens(manager) {
   assert.ok(await table.evaluate(el => el.scrollWidth <= el.clientWidth))
   assert.equal(await table.locator('input:enabled').count(), 0)
   await manager.setViewportSize({ width: 1440, height: 1050 })
+
+  await click(manager, 'Tìm kiếm nhanh')
+  const results = dialog.getByRole('region', { name: 'Kết quả tìm nhanh' })
+  await results.getByText(/LY-SU/).first().waitFor()
+  assert.ok(await results.evaluate(el => {
+    el.scrollTop = el.scrollHeight
+    return el.scrollTop > 0 && el.closest('dialog').scrollTop === 0
+  }))
+  await dialog.getByRole('searchbox').fill('LY-SU')
+  assert.equal(await results.evaluate(el => el.scrollTop), 0)
+  await results.getByRole('button', { name: /LY-SU/ }).click()
+  await manager.waitForURL('**/#inventory/sku-LY-SU')
+  await dialog.waitFor({ state: 'hidden' })
 }
 
 async function openQueue(page, doc) {
@@ -208,6 +233,9 @@ async function run() {
     await click(c,'Lập biên bản')
     await fill(c,'Thành phần tham gia','Thủ kho và tổ kiểm kê')
     const count = await write(c,'Mở đợt kiểm kê','/stocktakes')
+    const countRow = c.locator('.wh-count tbody tr').filter({ hasText: 'LY-SU' })
+    await countRow.getByRole('cell', { name: 'LY-SU', exact: true }).waitFor()
+    assert.ok(await countRow.locator('td').nth(1).innerText())
     await fill(c,'Thực đếm LY-SU','0')
     await click(c,'Lưu nháp')
     await c.reload()

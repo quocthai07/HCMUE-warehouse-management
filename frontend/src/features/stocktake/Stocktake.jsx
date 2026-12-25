@@ -6,7 +6,7 @@ import Icon from '../../Icon.jsx'
 import PageHeader from '../../PageHeader.jsx'
 import Pager from '../../Pager.jsx'
 import { formatTime } from '../requests/requestFormat.js'
-import { Heading, LoadState, Status } from '../shared/warehouseViews.jsx'
+import { LoadState, Status } from '../shared/warehouseViews.jsx'
 import { readDrafts } from './countSheet.js'
 import { createStocktake, listStocktakes, STOCKTAKE_STATUS_LABELS as labels } from './stocktakeApi.js'
 import StocktakeDetail from './StocktakeDetail.jsx'
@@ -39,7 +39,7 @@ function CountList({ user, query, open, navigate, revision }) {
     <PageHeader title="Kiểm kê" note="Lịch sử kiểm kê và theo dõi đề nghị điều chỉnh tồn">
       {user.role === 'CLERK' && <button className="btn btn-primary" onClick={() => open('new')}><Icon name="plus" size={18}/>Lập biên bản</button>}
     </PageHeader>
-    <section className="panel"><Heading>Bộ lọc</Heading>
+    <section className="panel"><h2>Bộ lọc</h2>
       <form key={query + !!list.data} className="wh-filters" onSubmit={apply}>
         <label className="field">Tìm kiếm<input name="search" type="search" defaultValue={search} placeholder="Mã biên bản kiểm kê…"/></label>
         <label className="field">Phạm vi<select name="area" defaultValue={area}><option value="">Tất cả</option>
@@ -50,7 +50,7 @@ function CountList({ user, query, open, navigate, revision }) {
           <button className="table-link" type="reset" onClick={() => navigate('stocktake')}>Xóa lọc</button></div>
       </form>
     </section>
-    <section className="panel"><Heading>Danh sách biên bản</Heading>
+    <section className="panel"><h2>Danh sách biên bản</h2>
       <LoadState query={list}/>
       {list.data && (rows.length ? <div className="table-scroll"><table className="data-table wh-table wh-records">
         <thead><tr><th>Mã biên bản</th><th>Mốc kiểm kê</th><th>Phạm vi</th><th>Dòng lệch</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
@@ -101,7 +101,7 @@ function OpenRound({ user, back, open }) {
         {busy ? 'Đang mở…' : 'Mở đợt kiểm kê'}</button>
     </PageHeader>
     {error && <p className="error-banner" role="alert">{error}</p>}
-    <section className="panel"><Heading>Thông tin đợt kiểm kê</Heading>
+    <section className="panel"><h2>Thông tin đợt kiểm kê</h2>
       <div className="wh-filters">
         <label className="field">Khu vực *<input required name="area" maxLength={120} defaultValue="Kho Trung tâm CS1"/></label>
         <label className="field">Thành phần tham gia *<input name="participants" required maxLength={250} placeholder="Họ tên người tham gia"/></label>
@@ -110,7 +110,7 @@ function OpenRound({ user, back, open }) {
         </select></label>
       </div>
     </section>
-    <section className="panel"><Heading icon="box">Danh sách kiểm kê · {scope === 'all' ? items.length : selected.length} mặt hàng</Heading>
+    <section className="panel"><h2>Danh sách kiểm kê · {scope === 'all' ? items.length : selected.length} mặt hàng</h2>
       <LoadState query={inventory}/>
       {inventory.data && !items.length && <p className="notice">Chưa có mặt hàng đang áp dụng.</p>}
       <label className="field">Tìm mặt hàng<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Mã SKU hoặc tên mặt hàng"/></label>
