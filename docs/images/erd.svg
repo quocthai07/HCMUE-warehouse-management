@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="1164" viewBox="0 0 1120 1164" font-family="Arial,DejaVu Sans,sans-serif">
+<title>Sơ đồ quan hệ dữ liệu</title>
+<style>
+.flow{animation:flow 2.4s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-48}}
+
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<rect x="0" y="0" width="1120" height="1164" rx="15" fill="#f5f9fc" stroke="none" />
+<rect x="0" y="0" width="1120" height="72" rx="0" fill="#0c4773" stroke="none" />
+<path d="M0 0H91L59 72H0Z" stroke="#c83140" stroke-width="0" fill="#c83140" stroke-linecap="round" stroke-linejoin="round" />
+<text x="31" y="46" font-size="25" fill="#fff" font-weight="700" text-anchor="middle" >04</text>
+<text x="111" y="47" font-size="28" fill="#fff" font-weight="700" text-anchor="start" >Sơ đồ quan hệ dữ liệu</text>
+<text x="1060" y="46" font-size="18" fill="#d5edff" font-weight="600" text-anchor="end" letter-spacing="1.4">HCMUE   /   WINNUX</text>
+<path d="M1100 0H1114L1081 72H1067Z" stroke="#fff" stroke-width="0" fill="#fff" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M1114 0H1120V20L1097 72H1081Z" stroke="#c83140" stroke-width="0" fill="#c83140" stroke-linecap="round" stroke-linejoin="round" />
+<text x="175" y="113" font-size="17" fill="#0c4773" font-weight="700" text-anchor="middle" letter-spacing="1.4">CHỨNG TỪ</text>
+<text x="538" y="113" font-size="17" fill="#0c4773" font-weight="700" text-anchor="middle" letter-spacing="1.4">DÒNG HÀNG</text>
+<text x="944" y="113" font-size="17" fill="#0c4773" font-weight="700" text-anchor="middle" letter-spacing="1.4">DANH MỤC VÀ SỔ KHO</text>
+<rect x="24" y="134" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="24" y="134" width="302" height="41" rx="9" fill="#0c4773" stroke="none" />
+<rect x="24" y="162" width="302" height="13" rx="0" fill="#0c4773" stroke="none" />
+<text x="175" y="162" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >stock_requests</text>
+<text x="175" y="200" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  id</text>
+<text x="175" y="225" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >FK  requester_id</text>
+<rect x="387" y="134" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="387" y="134" width="302" height="41" rx="9" fill="#146889" stroke="none" />
+<rect x="387" y="162" width="302" height="13" rx="0" fill="#146889" stroke="none" />
+<text x="538" y="162" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >stock_request_lines</text>
+<text x="538" y="200" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  request_id  +  sku</text>
+<text x="538" y="225" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >quantity</text>
+<path d="M326 185H387" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="338" y="174" width="36" height="23" rx="6" fill="#f5f9fc" stroke="none" />
+<text x="356" y="191" font-size="16" fill="#0c4773" font-weight="700" text-anchor="middle" >1:N</text>
+<path d="M689 185H742" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<text x="709" y="177" font-size="16" fill="#0c4773" font-weight="700" text-anchor="start" >N</text>
+<rect x="24" y="294" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="24" y="294" width="302" height="41" rx="9" fill="#0c4773" stroke="none" />
+<rect x="24" y="322" width="302" height="13" rx="0" fill="#0c4773" stroke="none" />
+<text x="175" y="322" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >stock_issues</text>
+<text x="175" y="360" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  id</text>
+<text x="175" y="385" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >FK  request_id  ·  UNIQUE</text>
+<rect x="387" y="294" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="387" y="294" width="302" height="41" rx="9" fill="#146889" stroke="none" />
+<rect x="387" y="322" width="302" height="13" rx="0" fill="#146889" stroke="none" />
+<text x="538" y="322" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >stock_issue_lines</text>
+<text x="538" y="360" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  issue_id  +  sku</text>
+<text x="538" y="385" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >issued_quantity</text>
+<path d="M326 345H387" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="338" y="334" width="36" height="23" rx="6" fill="#f5f9fc" stroke="none" />
+<text x="356" y="351" font-size="16" fill="#0c4773" font-weight="700" text-anchor="middle" >1:N</text>
+<path d="M689 345H742" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<text x="709" y="337" font-size="16" fill="#0c4773" font-weight="700" text-anchor="start" >N</text>
+<rect x="24" y="454" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="24" y="454" width="302" height="41" rx="9" fill="#0c4773" stroke="none" />
+<rect x="24" y="482" width="302" height="13" rx="0" fill="#0c4773" stroke="none" />
+<text x="175" y="482" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >stocktakes</text>
+<text x="175" y="520" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  id</text>
+<text x="175" y="545" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >FK  created_by_id</text>
+<rect x="387" y="454" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="387" y="454" width="302" height="41" rx="9" fill="#146889" stroke="none" />
+<rect x="387" y="482" width="302" height="13" rx="0" fill="#146889" stroke="none" />
+<text x="538" y="482" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >stocktake_lines</text>
+<text x="538" y="520" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  stocktake_id  +  sku</text>
+<text x="538" y="545" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >counted_quantity</text>
+<path d="M326 505H387" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="338" y="494" width="36" height="23" rx="6" fill="#f5f9fc" stroke="none" />
+<text x="356" y="511" font-size="16" fill="#0c4773" font-weight="700" text-anchor="middle" >1:N</text>
+<path d="M689 505H742" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<text x="709" y="497" font-size="16" fill="#0c4773" font-weight="700" text-anchor="start" >N</text>
+<rect x="24" y="614" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="24" y="614" width="302" height="41" rx="9" fill="#0c4773" stroke="none" />
+<rect x="24" y="642" width="302" height="13" rx="0" fill="#0c4773" stroke="none" />
+<text x="175" y="642" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >stock_receipts</text>
+<text x="175" y="680" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  id</text>
+<text x="175" y="705" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >FK  supplier_id</text>
+<rect x="387" y="614" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="387" y="614" width="302" height="41" rx="9" fill="#146889" stroke="none" />
+<rect x="387" y="642" width="302" height="13" rx="0" fill="#146889" stroke="none" />
+<text x="538" y="642" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >stock_receipt_lines</text>
+<text x="538" y="680" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  receipt_id  +  sku</text>
+<text x="538" y="705" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >accepted_quantity</text>
+<path d="M326 665H387" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="338" y="654" width="36" height="23" rx="6" fill="#f5f9fc" stroke="none" />
+<text x="356" y="671" font-size="16" fill="#0c4773" font-weight="700" text-anchor="middle" >1:N</text>
+<path d="M689 665H742" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<text x="709" y="657" font-size="16" fill="#0c4773" font-weight="700" text-anchor="start" >N</text>
+<path d="M742 185V665M742 345H793" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<text x="772" y="336" font-size="16" fill="#0c4773" font-weight="700" text-anchor="start" >1</text>
+<text x="763" y="510" font-size="17" fill="#0c4773" font-weight="700" text-anchor="middle" transform="rotate(-90 763 510)">sku</text>
+<path d="M175 237V294" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="137" y="254" width="76" height="23" rx="6" fill="#f5f9fc" stroke="none" />
+<text x="175" y="271" font-size="16" fill="#0c4773" font-weight="700" text-anchor="middle" >1 : 0..1</text>
+<rect x="793" y="134" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="793" y="134" width="302" height="41" rx="9" fill="#9f3247" stroke="none" />
+<rect x="793" y="162" width="302" height="13" rx="0" fill="#9f3247" stroke="none" />
+<text x="944" y="162" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >categories</text>
+<text x="944" y="200" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  id</text>
+<text x="944" y="225" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >name</text>
+<rect x="793" y="294" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="793" y="294" width="302" height="41" rx="9" fill="#9f3247" stroke="none" />
+<rect x="793" y="322" width="302" height="13" rx="0" fill="#9f3247" stroke="none" />
+<text x="944" y="322" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >items</text>
+<text x="944" y="360" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  sku   ·   FK  category_id</text>
+<text x="944" y="385" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >on_hand   /   reserved</text>
+<rect x="793" y="504" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="793" y="504" width="302" height="41" rx="9" fill="#9f3247" stroke="none" />
+<rect x="793" y="532" width="302" height="13" rx="0" fill="#9f3247" stroke="none" />
+<text x="944" y="532" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >stock_movements</text>
+<text x="944" y="570" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  id   ·   FK  sku</text>
+<text x="944" y="595" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >FK  audit_event_id</text>
+<rect x="793" y="690" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="793" y="690" width="302" height="41" rx="9" fill="#9f3247" stroke="none" />
+<rect x="793" y="718" width="302" height="13" rx="0" fill="#9f3247" stroke="none" />
+<text x="944" y="718" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >audit_events</text>
+<text x="944" y="756" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  id   ·   FK  actor_id</text>
+<text x="944" y="781" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >action   /   occurred_at</text>
+<path d="M944 237V294" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="916.5" y="254" width="55" height="23" rx="6" fill="#f5f9fc" stroke="none" />
+<text x="944" y="271" font-size="16" fill="#0c4773" font-weight="700" text-anchor="middle" >1 : N</text>
+<path d="M944 397V504" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="916.5" y="439" width="55" height="23" rx="6" fill="#f5f9fc" stroke="none" />
+<text x="944" y="456" font-size="16" fill="#0c4773" font-weight="700" text-anchor="middle" >1 : N</text>
+<path d="M944 607V690" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="916.5" y="637" width="55" height="23" rx="6" fill="#f5f9fc" stroke="none" />
+<text x="944" y="654" font-size="16" fill="#0c4773" font-weight="700" text-anchor="middle" >N : 1</text>
+<rect x="24" y="780" width="302" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="24" y="780" width="302" height="41" rx="9" fill="#0c4773" stroke="none" />
+<rect x="24" y="808" width="302" height="13" rx="0" fill="#0c4773" stroke="none" />
+<text x="175" y="808" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >suppliers</text>
+<text x="175" y="846" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  id</text>
+<text x="175" y="871" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >name</text>
+<rect x="365" y="780" width="353" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="365" y="780" width="353" height="41" rx="9" fill="#146889" stroke="none" />
+<rect x="365" y="808" width="353" height="13" rx="0" fill="#146889" stroke="none" />
+<text x="541.5" y="808" font-size="18" fill="#fff" font-weight="700" text-anchor="middle" >stock_receipt_reconciliations</text>
+<text x="541.5" y="846" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  id   ·   FK  receipt_id</text>
+<text x="541.5" y="871" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >FK  recorded_by_id</text>
+<path d="M162 717V780" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="118" y="737" width="88" height="23" rx="6" fill="#f5f9fc" stroke="none" />
+<text x="162" y="754" font-size="16" fill="#0c4773" font-weight="700" text-anchor="middle" >N : 0..1</text>
+<path d="M267 717V746H542V780" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="384.5" y="735" width="55" height="23" rx="6" fill="#f5f9fc" stroke="none" />
+<text x="412" y="752" font-size="16" fill="#0c4773" font-weight="700" text-anchor="middle" >1 : N</text>
+<path d="M24 908H1095" stroke="#cddde9" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="24" y="942" width="280" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="24" y="942" width="280" height="41" rx="9" fill="#0d568d" stroke="none" />
+<rect x="24" y="970" width="280" height="13" rx="0" fill="#0d568d" stroke="none" />
+<text x="164" y="970" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >warehouse_clerks</text>
+<text x="164" y="1008" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK + FK  id</text>
+<text x="164" y="1033" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >area   /   shift</text>
+<rect x="420" y="942" width="280" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="420" y="942" width="280" height="41" rx="9" fill="#0c4773" stroke="none" />
+<rect x="420" y="970" width="280" height="13" rx="0" fill="#0c4773" stroke="none" />
+<text x="560" y="970" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >users</text>
+<text x="560" y="1008" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK  id</text>
+<text x="560" y="1033" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >username   /   full_name</text>
+<rect x="816" y="942" width="279" height="103" rx="10" fill="#fff" stroke="#bdd1e2" />
+<rect x="816" y="942" width="279" height="41" rx="9" fill="#0d568d" stroke="none" />
+<rect x="816" y="970" width="279" height="13" rx="0" fill="#0d568d" stroke="none" />
+<text x="955.5" y="970" font-size="21" fill="#fff" font-weight="700" text-anchor="middle" >warehouse_managers</text>
+<text x="955.5" y="1008" font-size="17" fill="#405e79" font-weight="600" text-anchor="middle" >PK + FK  id</text>
+<text x="955.5" y="1033" font-size="17" fill="#405e79" font-weight="400" text-anchor="middle" >approval_level</text>
+<path d="M304 993H420" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="323.5" y="982" width="77" height="23" rx="6" fill="#f5f9fc" stroke="none" />
+<text x="362" y="999" font-size="16" fill="#0c4773" font-weight="700" text-anchor="middle" >0..1 : 1</text>
+<path d="M700 993H816" stroke="#5386a8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="719.5" y="982" width="77" height="23" rx="6" fill="#f5f9fc" stroke="none" />
+<text x="758" y="999" font-size="16" fill="#0c4773" font-weight="700" text-anchor="middle" >1 : 0..1</text>
+<text x="560" y="1091" font-size="19" fill="#0c4773" font-weight="600" text-anchor="middle" >PK   Khóa chính       •       FK   Khóa ngoại       •       N   Nhiều       •       0..1   Tối đa một</text>
+<text x="560" y="1130" font-size="18" fill="#405e79" font-weight="400" text-anchor="middle" >Sơ đồ lược bớt các đường nối tới người dùng. Xem tài liệu chi tiết để tra cứu từng khóa ngoại.</text>
+</svg>
