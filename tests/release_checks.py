@@ -4,13 +4,56 @@ import io
 import math
 import time
 import xml.etree.ElementTree as ET
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from http.client import HTTPException
+from threading import Lock
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 
-def verify_exports(url, token, report, max_seconds=None):
+class LoadHttpStats:
+    """One counter per load test, shared by the client threads and report downloads."""
+    def __init__(self):
+        self.statuses = Counter()
+        self.network_errors = 0
+        self.lock = Lock()
+
+    def record(self, status):
+        with self.lock:
+            self.statuses[status] += 1
+
+    def record_network_error(self):
+        with self.lock:
+            self.network_errors += 1
+
+    def report(self):
+        errors = sum(n for status, n in self.statuses.items() if 400 <= status < 600)
+        print(f"T47 HTTP errors (4xx/5xx) = {errors} | network errors = {self.network_errors}", flush=True)
+        print(f"T47 HTTP responses (including warmup, reports and exports) = "
+              f"{sum(self.statuses.values())} {dict(sorted(self.statuses.items()))}", flush=True)
+
+
+def read_response(request, stats=None):
+    """Read JSON and file responses alike. HTTPError carries a response, unlike a connection failure."""
+    try:
+        try:
+            response = urlopen(request, timeout=30)
+        except HTTPError as error:
+            response = error
+        with response:
+            if stats is not None:
+                stats.record(response.status)
+            return response.status, response.read(), response.headers
+    except (OSError, HTTPException):
+        if stats is not None:
+            stats.record_network_error()
+        raise
+
+
+def verify_exports(url, token, report, max_seconds=None, *, stats=None):
     """Read the actual CSV and XLSX cells, including quantities with a sign. Compare every SKU."""
     import json
     expected = {line["sku"]: [str(line[k]) for k in ("opening", "received", "issued", "adjustment", "closing", "currentReserved")]
@@ -20,11 +63,11 @@ def verify_exports(url, token, report, max_seconds=None):
         req = Request(url + "/api/reports/stock/export", data=json.dumps(body).encode(),
                       headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
         started = time.monotonic()
-        with urlopen(req, timeout=30) as response:
-            data = response.read()
-            seconds = time.monotonic() - started
-            assert response.headers["X-Report-Data-Version"] == report["dataVersion"]
-            number = response.headers["X-Report-Number"]
+        status, data, headers = read_response(req, stats)
+        seconds = time.monotonic() - started
+        assert status == 200, f"BM06 {fmt}: HTTP {status}"
+        assert headers["X-Report-Data-Version"] == report["dataVersion"]
+        number = headers["X-Report-Number"]
         if fmt == "csv":
             rows = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
         else:
@@ -42,7 +85,7 @@ def verify_exports(url, token, report, max_seconds=None):
             assert seconds <= max_seconds, f"{fmt} export took {seconds:.3f}s"
 
 
-def measure_load(url, tokens, call):
+def measure_load(url, tokens, call, stats):
     """20 independent sessions, one inventory lookup and approval per second per session."""
     warmup, duration = 60, 300
     today = datetime.now(timezone(timedelta(hours=7))).date()
@@ -60,11 +103,11 @@ def measure_load(url, tokens, call):
             tick = time.monotonic()
             if tick >= finish:
                 break
-            page = call(url, f"/inventory?query=LOAD-&page={index + 1}&pageSize=25", token=token)
+            page = call(url, f"/inventory?query=LOAD-&page={index + 1}&pageSize=25", token=token, stats=stats)
             mid = time.monotonic()
             assert page["total"] == 998 and len(page["items"]) == 25
             request_id = 1 + step * len(tokens) + index
-            approved = call(url, f"/requests/{request_id}/approve", "POST", token, headers={"If-Match": '"1"'})
+            approved = call(url, f"/requests/{request_id}/approve", "POST", token, headers={"If-Match": '"1"'}, stats=stats)
             end = time.monotonic()
             assert approved["status"] == "APPROVED"
             if tick >= measure_from:
@@ -74,7 +117,7 @@ def measure_load(url, tokens, call):
         return reads, approvals
 
     def snapshot():
-        report = call(url, path, token=tokens[0])
+        report = call(url, path, token=tokens[0], stats=stats)
         totals = report["totals"]
         assert [totals[k] for k in ("itemCount", "opening", "received", "issued", "adjustment", "closing")] == [
             1000, 15, 99800, 0, 0, 99815]
@@ -97,4 +140,4 @@ def measure_load(url, tokens, call):
         p95 = sorted(samples)[math.ceil(len(samples) * .95) - 1]
         print(f"T47 {label}: n={len(samples)}, p95={p95 * 1000:.1f}ms, max={max(samples) * 1000:.1f}ms", flush=True)
         assert p95 <= limit
-    verify_exports(url, tokens[0], snapshot(), max_seconds=10)
+    verify_exports(url, tokens[0], snapshot(), max_seconds=10, stats=stats)

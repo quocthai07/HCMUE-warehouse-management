@@ -1,6 +1,7 @@
 """Verify the backend on a temporary local PostgreSQL cluster. Run after a Release build.
 
-Every check has its own database, so they run side by side. Name some to run only those: verify-demo.py chain release"""
+Every check has its own database, so they run side by side. Name some to run only those: verify-demo.py chain release
+Run restore (T30) or load (T47) separately."""
 import base64
 import hashlib
 import hmac
@@ -14,17 +15,18 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Barrier
-from urllib.error import HTTPError, URLError
+from urllib.error import URLError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import Request
 from uuid import uuid4
 
-from release_checks import measure_load, verify_exports
+from release_checks import LoadHttpStats, measure_load, read_response, verify_exports
 
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
 APP = ["dotnet", "bin/Release/net10.0/WarehouseManagement.dll"]
@@ -88,38 +90,34 @@ def find_postgres():
         raise SystemExit("initdb not found: install the PostgreSQL server or add its bin folder to PATH")
 
 
-def exchange(url, path, method="GET", token=None, body=None, headers=None):
+def exchange(url, path, method="GET", token=None, body=None, headers=None, *, stats=None):
     headers = {"Content-Type": "application/json", **(headers or {})}
     if token:
         headers["Authorization"] = "Bearer " + token
     data = json.dumps(body).encode() if body is not None else None
-    try:
-        response = urlopen(Request(url + "/api" + path, data=data, headers=headers, method=method), timeout=30)
-    except HTTPError as error:
-        response = error
-    with response:
-        payload = response.read()
-        return response.status, json.loads(payload) if payload and response.status < 500 else None, response.headers
+    request = Request(url + "/api" + path, data=data, headers=headers, method=method)
+    status, payload, response_headers = read_response(request, stats)
+    return status, json.loads(payload) if payload and status < 500 else None, response_headers
 
 
-def as_client(url, path, method, token, body):
+def as_client(url, path, method, token, body, *, stats=None):
     """What a well-behaved client adds by itself: a new creation key, or the version of the document it is looking at."""
     if method == "POST" and CREATES.fullmatch(path) and isinstance(body, dict):
         return {"clientRequestId": str(uuid4()), **body}, {}
     if method == "POST" and (decision := DECIDES.fullmatch(path)):
-        etag = exchange(url, decision[1], token=token)[2]["ETag"]
+        etag = exchange(url, decision[1], token=token, stats=stats)[2]["ETag"]
         return body, {"If-Match": etag} if etag else {}
     return body, {}
 
 
-def send(url, path, method="GET", token=None, body=None, headers=None):
+def send(url, path, method="GET", token=None, body=None, headers=None, *, stats=None):
     if headers is None:
-        body, headers = as_client(url, path, method, token, body)
-    return exchange(url, path, method, token, body, headers)[:2]
+        body, headers = as_client(url, path, method, token, body, stats=stats)
+    return exchange(url, path, method, token, body, headers, stats=stats)[:2]
 
 
-def call(url, path, method="GET", token=None, body=None, status=200, headers=None):
-    actual, payload = send(url, path, method, token, body, headers)
+def call(url, path, method="GET", token=None, body=None, status=200, headers=None, *, stats=None):
+    actual, payload = send(url, path, method, token, body, headers, stats=stats)
     assert actual == status, f"{method} {path}: expected {status}, got {actual} {payload}"
     return payload
 
@@ -283,6 +281,13 @@ def check_startup(env, folder):
     print("PASS  startup: first Development run, restart, empty tables, Compose mode and Production", flush=True)
 
 
+def demo_report_path(env):
+    opened = sql(env, """SELECT (occurred_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+        FROM audit_events WHERE entity_type='OPENING'""")
+    today = datetime.now(timezone(timedelta(hours=7))).date()
+    return f"/reports/stock?from={opened}&to={today}"
+
+
 def check_demo(env, folder):
     """Demo history is reproducible, preserves pending work and reconciles with BM06."""
     tables = ("users", "categories", "items", "suppliers", "stock_requests", "stock_issues",
@@ -302,8 +307,7 @@ def check_demo(env, folder):
         WHERE l.counted_quantity <> l.book_quantity AND (l.all_locations_counted IS NOT TRUE OR l.reason IS NULL)""") == ""
     assert sql(env, """SELECT count(*) FROM audit_events WHERE entity_type='STOCKTAKE'
         AND action='SUBMIT' AND after_data->'lines' IS NOT NULL""") == "15"
-    opened = sql(env, """SELECT (occurred_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-        FROM audit_events WHERE entity_type='OPENING'""")
+    report_path = demo_report_path(env)
     with server(env, folder) as url:
         manager = login(url, env, "demo_quanly", "MANAGER")
         clerk = login(url, env, "demo_thukho", "CLERK")
@@ -313,8 +317,7 @@ def check_demo(env, folder):
         assert len(stock) == 50 and visible == set(stock) - {"LICH-BAN-2025"}
         assert stock["GHIM-AO"]["onHand"] == stock["GHIM-AO"]["reserved"] == 5
         assert stock["TRANH-CS1"]["onHand"] == 0 and stock["LY-SU"]["damaged"] == 2
-        today = datetime.now(timezone(timedelta(hours=7))).date()
-        report = call(url, f"/reports/stock?from={opened}&to={today}", token=manager)
+        report = call(url, report_path, token=manager)
         assert {l["sku"]: (l["closing"], l["currentReserved"]) for l in report["lines"]} == {
             sku: (i["onHand"], i["reserved"]) for sku, i in stock.items()}
         verify_exports(url, manager, report)
@@ -559,6 +562,115 @@ def check_issues(env, folder):
 CHAIN = {1: (10, 0), 2: (10, 7), 3: (10, 7), 4: (3, 0), 5: (7, 0), 6: (6, 0), 7: (6, 0)}
 
 
+def restore_copy(env, name, backup):
+    """Restore only into a new database and retire the source API signing key."""
+    restored = database(env, name)
+    run(restored, "pg_restore", "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges",
+        "-d", name, str(backup))
+    restored["Jwt__SigningKeyBase64"] = base64.b64encode(secrets.token_bytes(32)).decode()
+    return restored
+
+
+RESTORE_DOCUMENTS = ("stock_requests", "stock_issues", "stock_receipts", "stocktakes")
+RESTORE_TABLES = (*RESTORE_DOCUMENTS, "stock_request_lines", "stock_issue_lines", "stock_receipt_lines",
+                  "stock_receipt_reconciliations", "stocktake_lines", "items", "stock_movements", "audit_events")
+
+
+def restore_snapshot(env):
+    # No writers during either snapshot. Compare complete rows, including IDs and links, without printing them.
+    records = {table: sql(env, f'SELECT to_jsonb(r)::text COLLATE "C" FROM {table} r ORDER BY 1').splitlines()
+               for table in RESTORE_TABLES}
+    balances = {}
+    for row in sql(env, "SELECT sku, on_hand, reserved, on_hand-reserved, damaged FROM items ORDER BY sku").splitlines():
+        sku, *values = row.split("|")
+        balances[sku] = tuple(map(int, values))
+    return records, balances
+
+
+def show_restore_balances(source, before, target, after):
+    print(f"\n{'CSDL thử':<20}{'SKU':>7}{'Tồn thực tế':>15}{'Giữ chỗ':>12}{'Khả dụng':>13}{'Hàng lỗi':>12}")
+    for label, data in ((source, before), (target, after)):
+        actual, held, available, damaged = map(sum, zip(*data.values())) if data else (0, 0, 0, 0)
+        print(f"{label:<20}{len(data):>7}{actual:>15}{held:>12}{available:>13}{damaged:>12}")
+    differences = sum(before.get(sku) != after.get(sku) for sku in before.keys() | after.keys())
+    print(f"Số SKU lệch trước / sau: {differences}")
+    print("\nSKU                 Trước (tồn / giữ / khả dụng)    Sau (tồn / giữ / khả dụng)")
+    for sku in ("LY-SU", "SO-TAY", "GHIM-AO", "TRANH-CS1"):
+        a, b = (" / ".join(map(str, rows[sku][:3])) if sku in rows else "Thiếu" for rows in (before, after))
+        print(f"{sku:<20}{a:<32}{b}")
+    assert differences == 0
+
+
+def check_restore(env, folder):
+    """T30: back up the full demo, then verify the independent copy before allowing the API to use it."""
+    source = sql(env, "SELECT current_database()")
+    assert source == "t30" and env["PGUSER"] == "demo_test"
+    version = sql(env, "SHOW server_version")
+    migrations = 'SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY 1'
+    history = sql(env, migrations)
+    print(f"T30 | PostgreSQL {version} | CSDL thử biệt lập | {datetime.now().astimezone().isoformat(timespec='seconds')}")
+    print(f"Migration {history.splitlines()[-1]} | commit {git_revision()}", flush=True)
+    run(env, *APP, "--seed", "demo")
+    path = demo_report_path(env)
+    with server(env, folder) as url:
+        old = login(url, env, "demo_quanly", "MANAGER")
+        report = call(url, path, token=old)
+
+    verify_release(env)
+    original, before = restore_snapshot(env)
+    docs = [len(original[t]) for t in RESTORE_DOCUMENTS]
+    assert len(before) == 50 and docs == [80, 76, 28, 16]
+    assert sql(env, LEDGER) == sql(env, HOLDS) == ""
+    backup = folder / "warehouse.dump"
+    run(env, "pg_dump", "-Fc", "--no-owner", "-f", str(backup))
+    digest = hashlib.sha256(backup.read_bytes()).digest()
+    archive = folder / "restore.dump"
+    shutil.copyfile(backup, archive)
+    assert hashlib.sha256(archive.read_bytes()).digest() == digest
+    assert "TABLE DATA" in run(env, "pg_restore", "--list", str(archive))
+    print(f"pg_dump -Fc | {archive.stat().st_size:,} byte | pg_restore --list OK | SHA-256 OK", flush=True)
+
+    started = time.monotonic()
+    restored = restore_copy(env, "t30_restored", archive)
+    elapsed = time.monotonic() - started
+    target = sql(restored, "SELECT current_database()")
+    assert target != source and sql(restored, migrations) == history
+    print(f"PASS  createdb + pg_restore | {source} -> {target} | {elapsed:.3f} s", flush=True)
+    recovered, after = restore_snapshot(restored)
+    changed = [table for table in RESTORE_TABLES if original[table] != recovered[table]]
+    if changed:
+        print("Bảng không khớp:", ", ".join(changed))
+    else:
+        print(f"PASS  {len(recovered)} bảng khớp từng dòng | BM02 / BM03 / BM04 / BM05 = "
+              + " / ".join(map(str, docs)) + f" | {sum(docs)} phiếu")
+        print(f"      Nhật ký: {len(recovered['audit_events'])} | Biến động kho: {len(recovered['stock_movements'])}")
+    show_restore_balances(source, before, target, after)
+    ledger = len(sql(restored, LEDGER).splitlines())
+    holds = len(sql(restored, HOLDS).splitlines())
+    print(f"\nM7 | Dòng lệch sổ kho: {ledger} | Dòng lệch giữ chỗ với BM02 đã duyệt: {holds}", flush=True)
+    assert not changed and ledger == holds == 0
+    verify_release(restored)
+
+    password = secrets.token_urlsafe(32)
+    run({**restored, "APP_DB_PASSWORD": password}, "psql", "-Xq", "-v", "ON_ERROR_STOP=1",
+        "-f", "../database/app-role.sql")
+    app = {**restored, "ConnectionStrings__DefaultConnection":
+           f"Host={restored['PGHOST']};Port={restored['PGPORT']};Database={target};Username=warehouse_app;Password={password}"}
+    with server(app, folder) as url:
+        old_status = exchange(url, "/auth/me", token=old)[0]
+        assert old_status == 401
+        fresh = login(url, app, "demo_quanly", "MANAGER")
+        new_status = exchange(url, "/auth/me", token=fresh)[0]
+        assert new_status == 200
+        current = call(url, path, token=fresh)
+        assert all(current[k] == report[k] for k in ("lines", "totals", "dataVersion"))
+        assert {line["sku"]: (line["closing"], line["currentReserved"]) for line in current["lines"]} == {
+            sku: values[:2] for sku, values in after.items()}
+    print(f"PASS  Đã đổi khóa ký | JWT cũ: HTTP {old_status} | Đăng nhập lại: HTTP {new_status}")
+    print(f"PASS  BM06 khớp {len(current['lines'])} SKU, tổng và phiên bản dữ liệu")
+    print(f"Từ lúc tạo CSDL đích đến khi kiểm tra xong API: {time.monotonic() - started:.3f} s", flush=True)
+
+
 def check_chain(env, folder):
     """The plan's cross-module chain (T27) from a clean opening, steps 1-7, with today's date edges in Vietnam time."""
     run(env, *APP, "--seed", "clean")
@@ -716,9 +828,7 @@ def check_chain(env, folder):
 
     # T30: exercise the multiround stocktake and report on an independently restored database.
     started = time.monotonic()
-    restored = {**database(env, "chain_restored"), "Jwt__SigningKeyBase64": base64.b64encode(secrets.token_bytes(32)).decode()}
-    run(restored, "pg_restore", "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges",
-        "-d", restored["PGDATABASE"], backup)
+    restored = restore_copy(env, "chain_restored", backup)
     elapsed = time.monotonic() - started
     with server(restored, folder) as url:
         call(url, "/auth/me", token=manager, status=401)
@@ -837,9 +947,7 @@ def check_release(env, folder):
         backup = str(folder / "release.dump")
         run(env, "pg_dump", "-Fc", "--no-owner", "-f", backup)
 
-    restored = {**database(env, "release_restored"), "Jwt__SigningKeyBase64": base64.b64encode(secrets.token_bytes(32)).decode()}
-    run(restored, "pg_restore", "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges",
-        "-d", "release_restored", backup)
+    restored = restore_copy(env, "release_restored", backup)
     with server(restored, folder) as url:
         for old in (requester, clerk, manager):
             call(url, "/auth/me", token=old, status=401)
@@ -1576,13 +1684,30 @@ def check_contention(env, folder):
         print("PASS  N01: 50 pairs, each 200/409, 10/7/3, one RESERVE, both reconciliations clean", flush=True)
 
 
+def git_revision():
+    if shutil.which("git"):
+        revision = subprocess.run(["git", "describe", "--always", "--dirty", "--exclude=*"], cwd=BACKEND, **CAPTURE)
+        if revision.returncode == 0:
+            return revision.stdout.strip()
+    return "unknown"
+
+
 def check_load(env, folder):
+    env = {**env, "DOTNET_PROCESSOR_COUNT": env.get("DOTNET_PROCESSOR_COUNT", "2")}
+    print(f"T47 | {datetime.now().astimezone().isoformat(timespec='seconds')} | commit {git_revision()} "
+          f"| DOTNET_PROCESSOR_COUNT={env['DOTNET_PROCESSOR_COUNT']}", flush=True)
+    print(f"T47 | tests/verify-demo.py load | PostgreSQL {sql(env, 'SHOW server_version')}", flush=True)
     run(env, *APP, "--seed", "clean")
     run(env, "psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-f", "../tests/load-fixture.sql")
     with server(env, folder) as url:
         tokens = [login(url, env, "demo_quanly", "MANAGER") for _ in range(20)]
         assert len(set(tokens)) == len(tokens)
-        measure_load(url, tokens, call)
+        # Exclude startup probes (including the expected 401) and sign-ins.
+        stats = LoadHttpStats()
+        try:
+            measure_load(url, tokens, call, stats)
+        finally:
+            stats.report()
     assert sql(env, LEDGER) == sql(env, HOLDS) == ""
     print("PASS  T47 no HTTP errors, ledger and approved requests match inventory", flush=True)
 
@@ -1591,13 +1716,31 @@ CHECKS = [check_contention, check_clean, check_demo, check_startup, check_fixtur
 
 
 def main():
+    if "restore" in sys.argv[1:]:
+        if sys.argv[1:] != ["restore"]:
+            raise SystemExit("Run restore separately from other tests")
+        if not __debug__:
+            raise SystemExit("T30 requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
+        # Never expose raw API bodies, subprocess errors or credentials in the screenshot.
+        try:
+            run_checks([check_restore])
+        except Exception as error:
+            frames = traceback.extract_tb(error.__traceback__)
+            step = next((frame for frame in reversed(frames) if frame.filename == __file__), frames[0])
+            raise SystemExit(f"FAIL  T30 | {type(error).__name__} | {step.name}, dòng {step.lineno}") from None
+        print("PASS  T30 | Phục hồi thành công, số dư khớp. Đã đóng cụm PostgreSQL tạm.")
+        return
     checks = [c for c in CHECKS if len(sys.argv) == 1 or c.__name__.removeprefix("check_") in sys.argv[1:]]
     if "load" in sys.argv[1:]:
         if len(sys.argv) != 2:
             raise SystemExit("Run load separately from other tests")
         checks = [check_load]
     if not checks or set(sys.argv[1:]) - {c.__name__.removeprefix("check_") for c in checks}:
-        raise SystemExit("Unknown check. Choose load or: " + " ".join(c.__name__[6:] for c in CHECKS))
+        raise SystemExit("Unknown check. Choose restore, load or: " + " ".join(c.__name__[6:] for c in CHECKS))
+    run_checks(checks)
+
+
+def run_checks(checks):
     find_postgres()
     with tempfile.TemporaryDirectory(prefix="warehouse-test-") as tmp:
         folder = Path(tmp)
@@ -1607,7 +1750,7 @@ def main():
                "Jwt__SigningKeyBase64": base64.b64encode(secrets.token_bytes(32)).decode()}
         data = str(folder / "pgdata")
         run(env, "initdb", "--no-sync", "-D", data, "-U", env["PGUSER"], "-A", "trust", "--no-locale", "-E", "UTF8")
-        fsync = "on" if checks == [check_load] else "off"
+        fsync = "on" if check_load in checks or check_restore in checks else "off"
         # No pipes here: on Windows the server inherits them and the call would never return.
         subprocess.run(["pg_ctl", "-D", data, "-l", str(folder / "postgres.log"), "-w", "start", "-o",
                         f"-c listen_addresses=127.0.0.1 -c unix_socket_directories= -c fsync={fsync} -c max_connections=300 -p {env['PGPORT']}"],
@@ -1617,7 +1760,7 @@ def main():
             with ThreadPoolExecutor(4) as pool:
                 running = []
                 for check in checks:
-                    name = check.__name__.removeprefix("check_")
+                    name = "t30" if check is check_restore else check.__name__.removeprefix("check_")
                     (folder / name).mkdir()
                     running.append(pool.submit(verify, check, database(env, name, "template1" if check in (check_clean, check_deploy, check_startup) else "migrated"), folder / name))
                 for check in running:

@@ -89,7 +89,21 @@ Bộ [demo.json](backend/Data/Seeds/demo.json) có **50 mặt hàng**, **12 nhà
 
 ![Lúc lập đề nghị có 10 ly khả dụng. Khi duyệt, 7 ly được giữ chỗ và 3 ly còn khả dụng. Sau bàn giao, kho còn 3 ly và không còn giữ chỗ.](docs/images/allocation.svg)
 
-Ngay khi quản lý duyệt, kho vẫn còn 10 ly nhưng chỉ **3 ly khả dụng**. Khi thủ kho bàn giao 7 ly, số tồn giảm xuống 3 và số giữ chỗ về 0.
+Bộ mặc định chạy 13 nhóm kiểm thử. Chạy riêng T30 và T47 từ thư mục gốc sau khi build Release.
+
+**T30 · Phục hồi và đối chiếu số dư**
+
+```bash
+python3 tests/verify-demo.py restore
+```
+
+Lệnh tự tạo kho mẫu `t30` trên PostgreSQL tạm, sao lưu 50 SKU và 200 chứng từ, kiểm tra SHA-256 rồi phục hồi vào `t30_restored`. Kết quả hiển thị thời gian phục hồi, số dư trước và sau, số SKU lệch, đối soát sổ kho và giữ chỗ theo BM02. Chương trình so từng dòng của 12 bảng, cấp lại quyền ứng dụng, đổi khóa ký, kiểm tra JWT cũ bị từ chối, đăng nhập lại và đối chiếu BM06. Bản sao và cụm thử được dọn khi kết thúc. Lệnh không cần tệp trong Downloads hay thông tin đăng nhập của kho đang dùng.
+
+**T47 · Đo tải**
+
+Để đo T47 riêng, chạy `python3 tests/verify-demo.py load` (Windows dùng `python`). Cần khoảng 6 phút cộng thời gian dựng CSDL thử. Không chạy `tests/load-fixture.sql` trên kho đang sử dụng. Xem [kịch bản, kết quả đo và giới hạn](docs/son-w5-w6.md).
+
+Kết quả T47 gồm thời điểm chạy, phiên bản Git và PostgreSQL, số mẫu, p95, thời gian lớn nhất của từng luồng, thời gian xuất CSV/XLSX, tổng phản hồi theo mã HTTP, số lỗi 4xx/5xx và số lỗi mạng. Mặc định bài đo đặt `DOTNET_PROCESSOR_COUNT=2` nếu chưa cấu hình. Tải gồm 20 phiên, 60 giây làm nóng và 300 giây đo. Số mẫu và p95 chỉ tính trong 300 giây đo. Bộ đếm HTTP tính từ lúc làm nóng đến hết bước xuất báo cáo, bỏ qua các bước khởi động và đăng nhập.
 
 | Chứng từ | Tác động đến kho |
 | --- | --- |
