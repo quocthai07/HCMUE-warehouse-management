@@ -1,0 +1,167 @@
+# Phát triển và kiểm thử
+
+[← Trang dự án](../README.md)
+
+## Chạy backend demo
+
+Backend dùng .NET 10, EF Core và Npgsql. Xem [các phiên bản thư viện](../backend/WarehouseManagement.csproj). Cần PostgreSQL đang chạy và một tài khoản có quyền tạo CSDL thử. Các lệnh dưới đây dùng Bash, công cụ PostgreSQL và OpenSSL. Cấu hình mật khẩu PostgreSQL trong `~/.pgpass` với quyền `0600` nếu máy chủ yêu cầu.
+
+Trên máy Arch dùng SDK 10.0.116, nếu MSBuild báo `MSB4242` vì thiếu workload manifest 10.0.114, chạy `export MSBuildEnableWorkloadResolver=false` trong shell dùng cho backend. Dự án web này dùng SDK và targeting pack .NET 10.
+
+### Tự nạp JSON lần đầu
+
+Khi khởi động trong `Development`, backend kiểm tra CSDL trước khi chạy migration. Nếu chưa có bảng, ứng dụng đọc JSON, chạy migration rồi nạp toàn bộ dữ liệu trong một giao dịch. Khi đã có bảng, dù bảng còn rỗng, khởi động lại hoặc đổi `SEED_MODE` đều không tự nạp. Dịch vụ `migrate` của Compose vẫn áp dụng các migration mới. Trong `Production`, Compose chỉ chạy migration và API không tự nạp dữ liệu mẫu.
+
+| `SEED_MODE` | Tệp dữ liệu | Nội dung |
+| --- | --- | --- |
+| `demo` (mặc định) | [demo.json](../backend/Data/Seeds/demo.json) | 20 tài khoản, 50 mặt hàng, 12 nhà cung cấp, 200 chứng từ |
+| `clean` | [clean.json](../backend/Data/Seeds/clean.json) | 3 tài khoản, 2 mặt hàng, chưa có chứng từ |
+| `issue-fixture` | [issue-fixture.json](../backend/Data/Seeds/issue-fixture.json) | Như `clean`, có thêm đề nghị đã duyệt giữ 7 ly |
+
+Với Docker Compose, điền `.env` theo `.env.example`, đặt `DEMO_PASSWORD` và chạy `docker compose up -d --build`. Khi chạy .NET trực tiếp, đặt `Demo__Password`. Mật khẩu được băm khi tạo tài khoản và không lưu trong JSON.
+
+**Sửa dữ liệu mẫu.** Trong tệp đã chọn, `users` khai báo tài khoản, `openedBy` chọn quản lý mở sổ, `suppliers` khai báo nhà cung cấp và `items` khai báo mặt hàng cùng số lượng đầu kỳ `opening`. Mỗi tên `category` tạo một nhóm hàng. Trong `events`, dùng cùng `ref` cho các bước của một phiếu. Phiếu xuất liên kết với đề nghị qua trường `request`. Các bước xếp theo thời gian, với `at`, `leftAt`, `occurredAt` là khoảng thời gian `[d.]hh:mm:ss` tính từ lúc mở sổ cách hiện tại `daysAgo` ngày. Ứng dụng tính tồn, giữ chỗ và ghi nhật ký theo từng bước.
+
+Build lại sau khi sửa tệp nguồn để cập nhật bản sao trong thư mục chạy. Muốn thử bộ khác, dùng CSDL phát triển mới. Nếu một bước nghiệp vụ lỗi sau khi tạo bảng, giao dịch nạp sẽ hoàn tác và các bảng vẫn còn. Sau khi sửa dữ liệu và build lại, có thể chủ động chạy `dotnet run -c Release --no-build -- --seed demo` từ `backend/` trên CSDL thử đã migrate còn rỗng. Với Compose dùng `docker compose run --rm --entrypoint dotnet migrate WarehouseManagement.dll --seed demo` sau khi build lại image.
+
+### Chạy trực tiếp với bộ đầu kỳ nhỏ
+
+Từ gốc dự án, chọn tên một **CSDL mới** và thay `warehouse_demo` bằng tài khoản PostgreSQL của máy.
+
+```bash
+cd backend
+export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=warehouse_demo
+export PGDATABASE=hcmue_clean
+createdb "$PGDATABASE"
+export ConnectionStrings__DefaultConnection="Host=$PGHOST;Port=$PGPORT;Username=$PGUSER;Database=$PGDATABASE"
+
+read -rsp 'Mật khẩu cho ba tài khoản demo: ' Demo__Password
+echo
+export Demo__Password
+export Jwt__Issuer=hcmue-warehouse Jwt__Audience=hcmue-web
+export Jwt__SigningKeyBase64="$(openssl rand -base64 32)"
+
+dotnet restore
+dotnet tool restore
+dotnet build -c Release --no-restore
+SEED_MODE=clean dotnet run -c Release --no-build --launch-profile http -- --init-dev
+```
+
+Ngay sau seed đầu kỳ, lưu bản sao vào thư mục riêng của người chạy rồi khởi động API.
+
+```bash
+umask 077
+mkdir -p "$HOME/hcmue-backups"
+pg_dump -Fc -f "$HOME/hcmue-backups/$PGDATABASE.dump" "$PGDATABASE"
+dotnet run -c Release --no-build --launch-profile http
+```
+
+API demo chạy tại `http://localhost:5168/api`. Dùng HTTPS khi triển khai ngoài localhost. Gửi `POST /api/auth/login` với `username` và `password`. Ba tài khoản dùng mật khẩu vừa nhập. Dùng `accessToken` trong header `Authorization: Bearer <accessToken>` để gọi `GET /api/auth/me` và `GET /api/inventory`.
+
+| Tài khoản | Vai trò |
+| --- | --- |
+| `demo_yeucau` | REQUESTER |
+| `demo_thukho` | CLERK |
+| `demo_quanly` | MANAGER |
+
+Với `clean`, ly có tồn thực tế / giữ / khả dụng là **10/0/10**, sổ là **5/0/5**. `isLowStock` so sánh tồn thực tế với ngưỡng. Giao diện dùng vai trò để hiển thị cảnh báo cho thủ kho và quản lý. JWT có hạn 15 phút. Đăng xuất bằng `POST /api/auth/logout` thu hồi các JWT đang dùng của tài khoản.
+
+### Kho mẫu với 200 chứng từ
+
+Dùng chế độ `demo` để trình diễn, tra cứu và lập báo cáo trên **CSDL phát triển mới**. Chế độ này tạo 20 tài khoản (một tài khoản bị khóa), 10 nhóm hàng, 50 mặt hàng, 12 nhà cung cấp và 200 chứng từ. Sổ mở 91 ngày trước thời điểm nạp. Sau 12 tuần giao dịch là các phiếu gần đây để tiếp tục xử lý.
+
+| Biểu mẫu | Số lượng | Tình huống để thử |
+| --- | ---: | --- |
+| BM02 · Đề nghị | 80 | Chờ duyệt, trả bổ sung, từ chối, đã duyệt và đã hoàn tất |
+| BM03 · Xuất kho | 76 | Một phiếu chờ duyệt, hai phiếu sẵn sàng bàn giao, 73 phiếu hoàn tất |
+| BM04 · Nhập kho | 28 | Hàng lỗi, giao thiếu, đối chiếu nhà cung cấp và phiếu cần bổ sung |
+| BM05 · Kiểm kê | 16 | Đang đếm, chờ duyệt, khớp sổ và điều chỉnh tăng hoặc giảm |
+
+**Chạy song song bằng Docker Compose.** Tại thư mục gốc, dùng tệp `.env` phát triển đã điền các giá trị bắt buộc theo [mẫu cấu hình](../.env.example). Chọn tên dự án Compose chưa dùng và hai cổng còn trống. Ví dụ sau tạo volume riêng `hcmue-demo-200_pgdata` và chỉ mở cổng trên máy cục bộ.
+
+Trên Windows, chạy trong một cửa sổ PowerShell mới. Đóng cửa sổ sau khi chạy để các biến môi trường này không ảnh hưởng đến lệnh Compose tiếp theo.
+
+```powershell
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
+$env:SEED_MODE = 'demo'
+$env:DB_PORT = '54321'
+$env:WEB_PORT = '127.0.0.1:8081'
+docker compose -p hcmue-demo-200 up -d --build
+```
+
+Trong Bash, đặt các biến cho riêng lệnh khởi động.
+
+```bash
+ASPNETCORE_ENVIRONMENT=Development SEED_MODE=demo DB_PORT=54321 WEB_PORT=127.0.0.1:8081 \
+  docker compose -p hcmue-demo-200 up -d --build
+```
+
+Mở [ứng dụng mẫu](http://127.0.0.1:8081) và nhập một trong ba tên đăng nhập ở trên với mật khẩu `DEMO_PASSWORD`. Để dừng bản này và giữ dữ liệu, chạy `docker compose -p hcmue-demo-200 down`.
+
+**Chạy trực tiếp với .NET.** Dùng cấu hình ở trên với tên CSDL mới, chẳng hạn `hcmue_demo_200`. Sau khi build, chạy ngay `dotnet run -c Release --no-build --launch-profile http` để khởi tạo kho và mở API. Bỏ qua bước `SEED_MODE=clean` và lệnh migration thủ công để ứng dụng nhận biết CSDL chưa có bảng.
+
+**Đối chiếu ngay sau khi nạp**
+
+- Vào bằng `demo_thukho`. Mã `TRANH-CS1` hết hàng, `MO-HINH` dưới ngưỡng và `GHIM-AO` có 5 sản phẩm đã giữ hết cho một phiếu sẵn sàng bàn giao. Xác nhận bàn giao sẽ đưa tồn và giữ chỗ của `GHIM-AO` cùng về 0.
+- Vào bằng `demo_yeucau` để xem đề nghị cấp quà cho thành viên mới của câu lạc bộ. Tài khoản này chỉ thấy đề nghị thuộc phạm vi của mình.
+- Vào bằng `demo_quanly` để lập BM06 từ ngày mở sổ đến ngày nạp. Toàn kho có 2.335 đầu kỳ, nhập 1.255, xuất 673, điều chỉnh giảm 2 và còn 2.915. Sau khi xử lý phiếu, số liệu sẽ thay đổi.
+- Từ gốc dự án, chạy `python3 tests/verify-demo.py startup demo` sau khi build Release để thử nạp hai lần, kiểm tra sổ, xuất CSV/XLSX và bàn giao trên PostgreSQL tạm.
+
+### Dữ liệu kiểm thử bàn giao BM03
+
+Trong shell đã cấu hình ở trên, dừng API rồi chọn CSDL riêng cho fixture.
+
+```bash
+export PGDATABASE=hcmue_issue_fixture
+createdb "$PGDATABASE"
+export ConnectionStrings__DefaultConnection="Host=$PGHOST;Port=$PGPORT;Username=$PGUSER;Database=$PGDATABASE"
+SEED_MODE=issue-fixture dotnet run -c Release --no-build --launch-profile http -- --init-dev
+dotnet run -c Release --no-build --launch-profile http
+```
+
+Lệnh seed in `requestId` của BM02 đã duyệt 7 ly. BM03 chưa được lập. API tồn phải trả ly **10/7/3**, sổ **5/0/5**. Chạy lại seed trên CSDL đã nạp sẽ giữ nguyên tài khoản, tồn và chứng từ.
+
+### Diễn tập khôi phục đầu kỳ
+
+Dừng API. Từ thư mục `backend/`, dùng cùng cấu hình PostgreSQL, issuer, audience và mật khẩu tài khoản demo ban đầu. Chọn tên CSDL mới cho mỗi lần khôi phục. Đổi khóa ký để yêu cầu đăng nhập lại sau khi phục hồi phiên bản tài khoản từ bản sao.
+
+```bash
+export PGDATABASE=hcmue_rehearsal_01
+createdb "$PGDATABASE"
+pg_restore --exit-on-error --single-transaction --no-owner -d "$PGDATABASE" "$HOME/hcmue-backups/hcmue_clean.dump"
+export ConnectionStrings__DefaultConnection="Host=$PGHOST;Port=$PGPORT;Username=$PGUSER;Database=$PGDATABASE"
+export Jwt__SigningKeyBase64="$(openssl rand -base64 32)"
+dotnet run -c Release --no-build --launch-profile http
+```
+
+Đăng nhập mới và tra tồn. Ly phải về **10/0/10**, sổ **5/0/5**. Nếu đã dùng tên khác cho CSDL đầu kỳ, thay tên file dump tương ứng.
+
+### Kiểm tra giao dịch và bàn giao
+
+Chạy từ gốc dự án trên Linux hoặc Windows với Python 3.11+ và PostgreSQL server/client, bằng tài khoản thường có quyền chạy `initdb`. Linux cần PostgreSQL trong `PATH`, Windows tự tìm trong `C:\Program Files\PostgreSQL`. Bộ kiểm thử tự tạo cụm PostgreSQL tạm, mật khẩu và khóa ký riêng, không đụng tới CSDL đang dùng.
+
+```bash
+(cd backend && dotnet tool restore)
+dotnet build tests/Reservations -c Release
+python3 tests/verify-demo.py
+```
+
+Trên Windows dùng PowerShell:
+
+```powershell
+dotnet tool restore --tool-manifest backend/.config/dotnet-tools.json
+dotnet build tests/Reservations -c Release
+python tests/verify-demo.py
+```
+
+Xem danh sách nhóm kiểm thử trong [verify-demo.py](../tests/verify-demo.py). Để đo T47 riêng, chạy `python3 tests/verify-demo.py load` (Windows dùng `python`). Cần khoảng 6 phút cộng thời gian dựng CSDL thử. Không chạy `tests/load-fixture.sql` trên kho đang sử dụng. Xem [kịch bản, kết quả đo và giới hạn](son-w5-w6.md).
+
+## Giao dịch và quy ước API
+
+Khi duyệt đề nghị cấp quà, service của BM02 mở giao dịch `ReadCommitted`, khóa và đọc lại phiếu `PENDING`, kiểm tra người duyệt, rồi truyền đủ các dòng vào `StockService.ReserveAsync`. Lưu quyết định duyệt và commit trong cùng giao dịch. `LockItemsAsync` trả bản đọc mới dưới khóa SKU. Khi giữ chỗ hoặc bàn giao, dùng `ReserveAsync` hoặc `IssueReservedAsync` để cập nhật tồn trong giao dịch của phiếu.
+
+Mọi thay đổi tồn đi qua `StockService.MoveAsync`. Hàm này cập nhật số dư, tăng `stock_version` và ghi `stock_movements` từ sự kiện `AuditEvent` của phiếu. BM05 khi duyệt gọi `MoveAsync(audit, StockMovementKind.Adjustment, …)` với số cộng thêm = tồn sau − tồn trước. Không cập nhật `items.on_hand` hoặc `items.reserved` bằng câu lệnh khác, vì sổ sẽ lệch.
+
+Lệnh tạo BM02–BM05 cần `clientRequestId` (UUID mới cho mỗi lần lập). Lệnh xử lý phiếu cần header `If-Match` lấy từ `ETag` hoặc trường `version` của chi tiết phiếu.
+
+`GET /requests`, `/issues`, `/receipts` và `/inventory` trả mảng đầy đủ khi không gửi tham số, trả `items`, `page`, `pageSize`, `total` khi gửi `page` hoặc `pageSize`. Giao diện nên dùng phân trang: với 10.000 phiếu, danh sách đầy đủ nặng 2–4 MB.

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="415" viewBox="0 0 1120 415" font-family="Arial,DejaVu Sans,sans-serif">
+<title>Kiến trúc ứng dụng</title>
+<style>
+.flow{animation:flow 2.4s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-48}}
+
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<rect x="0" y="0" width="1120" height="415" rx="15" fill="#f5f9fc" stroke="none" />
+<rect x="0" y="0" width="1120" height="72" rx="0" fill="#0c4773" stroke="none" />
+<path d="M0 0H91L59 72H0Z" stroke="#c83140" stroke-width="0" fill="#c83140" stroke-linecap="round" stroke-linejoin="round" />
+<text x="31" y="46" font-size="25" fill="#fff" font-weight="700" text-anchor="middle" >02</text>
+<text x="111" y="47" font-size="28" fill="#fff" font-weight="700" text-anchor="start" >Kiến trúc ứng dụng</text>
+<text x="1060" y="46" font-size="18" fill="#d5edff" font-weight="600" text-anchor="end" letter-spacing="1.4">HCMUE   /   WINNUX</text>
+<path d="M1100 0H1114L1081 72H1067Z" stroke="#fff" stroke-width="0" fill="#fff" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M1114 0H1120V20L1097 72H1081Z" stroke="#c83140" stroke-width="0" fill="#c83140" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="24" y="102" width="324" height="278" rx="14" fill="#fff" stroke="#d2e0ed" />
+<rect x="44" y="122" width="62" height="62" rx="12" fill="#e8f4ff" stroke="none" />
+<g transform="translate(56 135)" ><path d="M0 0H38V29H0ZM0 9H38M5 4.5H7M11 4.5H13M10 36H28M19 29V36" stroke="#0d568d" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round" /></g>
+<text x="122" y="143" font-size="15" fill="#0d568d" font-weight="700" text-anchor="start" letter-spacing="1.6">GIAO DIỆN</text>
+<text x="122" y="174" font-size="25" fill="#0c4773" font-weight="700" text-anchor="start" >React 19</text>
+<path d="M46 204h280" stroke="#dee7f0" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="46" y="233" width="7" height="7" rx="2" fill="#0d568d" stroke="none" />
+<text x="66" y="244" font-size="20" fill="#405e79" font-weight="400" text-anchor="start" >Tra cứu quà lưu niệm</text>
+<rect x="46" y="274" width="7" height="7" rx="2" fill="#0d568d" stroke="none" />
+<text x="66" y="285" font-size="20" fill="#405e79" font-weight="400" text-anchor="start" >Lập và xử lý phiếu</text>
+<rect x="46" y="315" width="7" height="7" rx="2" fill="#0d568d" stroke="none" />
+<text x="66" y="326" font-size="20" fill="#405e79" font-weight="400" text-anchor="start" >Xem báo cáo theo kỳ</text>
+<path d="M355 234H390V234" stroke="#98b8d2" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round" /><path d="M355 234H390V234" stroke="#0d568d" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round" class="flow" stroke-dasharray="5 11"/><g transform="translate(390 234)" ><path d="M-8 -6L0 0L-8 6" stroke="#0d568d" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round" /></g>
+<rect x="398" y="102" width="324" height="278" rx="14" fill="#fff" stroke="#d2e0ed" />
+<rect x="418" y="122" width="62" height="62" rx="12" fill="#fff0f2" stroke="none" />
+<g transform="translate(430 135)" ><path d="M0 0H38V14H0ZM0 22H38V36H0ZM6 7H9M6 29H9M22 7H31M22 29H31" stroke="#c83140" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round" /></g>
+<text x="496" y="143" font-size="15" fill="#c83140" font-weight="700" text-anchor="start" letter-spacing="1.6">NGHIỆP VỤ</text>
+<text x="496" y="174" font-size="25" fill="#0c4773" font-weight="700" text-anchor="start" >ASP.NET Core</text>
+<path d="M420 204h280" stroke="#dee7f0" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="420" y="233" width="7" height="7" rx="2" fill="#c83140" stroke="none" />
+<text x="440" y="244" font-size="20" fill="#405e79" font-weight="400" text-anchor="start" >Xác thực và phân quyền</text>
+<rect x="420" y="274" width="7" height="7" rx="2" fill="#c83140" stroke="none" />
+<text x="440" y="285" font-size="20" fill="#405e79" font-weight="400" text-anchor="start" >Xử lý giao dịch kho</text>
+<rect x="420" y="315" width="7" height="7" rx="2" fill="#c83140" stroke="none" />
+<text x="440" y="326" font-size="20" fill="#405e79" font-weight="400" text-anchor="start" >Xuất CSV và XLSX</text>
+<path d="M729 234H764V234" stroke="#98b8d2" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round" /><path d="M729 234H764V234" stroke="#0d568d" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round" class="flow" stroke-dasharray="5 11"/><g transform="translate(764 234)" ><path d="M-8 -6L0 0L-8 6" stroke="#0d568d" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round" /></g>
+<rect x="772" y="102" width="324" height="278" rx="14" fill="#fff" stroke="#d2e0ed" />
+<rect x="792" y="122" width="62" height="62" rx="12" fill="#e8f4ff" stroke="none" />
+<g transform="translate(804 135)" ><path d="M1 7A18 6 0 1 0 37 7A18 6 0 1 0 1 7M1 7V31A18 6 0 0 0 37 31V7M1 19A18 6 0 0 0 37 19" stroke="#0d568d" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round" /></g>
+<text x="870" y="143" font-size="15" fill="#0d568d" font-weight="700" text-anchor="start" letter-spacing="1.6">DỮ LIỆU</text>
+<text x="870" y="174" font-size="25" fill="#0c4773" font-weight="700" text-anchor="start" >PostgreSQL 18</text>
+<path d="M794 204h280" stroke="#dee7f0" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="794" y="233" width="7" height="7" rx="2" fill="#0d568d" stroke="none" />
+<text x="814" y="244" font-size="20" fill="#405e79" font-weight="400" text-anchor="start" >Chứng từ và số dư</text>
+<rect x="794" y="274" width="7" height="7" rx="2" fill="#0d568d" stroke="none" />
+<text x="814" y="285" font-size="20" fill="#405e79" font-weight="400" text-anchor="start" >Sổ biến động kho</text>
+<rect x="794" y="315" width="7" height="7" rx="2" fill="#0d568d" stroke="none" />
+<text x="814" y="326" font-size="20" fill="#405e79" font-weight="400" text-anchor="start" >Nhật ký kiểm toán</text>
+<rect x="268" y="362" width="206" height="37" rx="18" fill="#0c4773" stroke="none" />
+<text x="371" y="388" font-size="18" fill="#fff" font-weight="700" text-anchor="middle" >HTTP  /  JSON</text>
+<rect x="637" y="362" width="216" height="37" rx="18" fill="#0c4773" stroke="none" />
+<text x="745" y="388" font-size="18" fill="#fff" font-weight="700" text-anchor="middle" >EF Core  /  Npgsql</text>
+</svg>
